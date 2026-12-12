@@ -39,7 +39,8 @@ def check():
             try:
                 assert ws.pages.currentIndex()==0
                 lib=ws.store.library(str(root/'films'));ws.open_add();window.info=inspect(group['entries'][0]['url']);window.info['_collection']=group;ws.inspected(window.info)
-                assert ws.add_controls.table.rowCount()==total and ws.add_controls.season.text()=='第一季'
+                assert ws.add_controls.table.rowCount()==total and ws.add_controls.season.text()==group['title']
+                ws.add_controls.season.setText('第一季')  # Explicit user edit must survive download and re-parse.
                 if large:
                     from PySide6.QtWidgets import QComboBox
                     assert len(ws.add_controls.findChildren(QComboBox))<20,'mapping widgets were eagerly created for every episode'
@@ -88,6 +89,7 @@ def check():
                 with patch('library_ui.QDesktopServices.openUrl',return_value=True) as opened:ws.episode_action(data['episodes'][0]['id']);opened.assert_called_once()
                 ws.open_add();window.info=inspect(group['entries'][0]['url']);window.info['_collection']=group;ws.inspected(window.info)
                 assert all(ws.add_controls.table.item(i,0).checkState().value==0 for i in range(selected_count))
+                assert ws.add_controls.season.text()=='第一季', 'existing edited collection name must not be overwritten'
                 ws.add_dialog.hide();ws.show_tasks();assert ws.pages.currentIndex()==2 and window.task_dialog.parentWidget() is not None
                 if not large:assert ws.enqueue(work['id'],[e['id'] for e in downloaded],{'height':1080,'strict':False,'kind':None})==0
                 done.append(True)

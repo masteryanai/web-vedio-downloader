@@ -22,7 +22,7 @@ QPushButton:disabled {color:#9aa9b7;background:#25303b;border-color:#3a4652;}
 QPushButton#primary:disabled {color:#9aa9b7;background:#25303b;border-color:#3a4652;}
 QLineEdit,QPlainTextEdit,QTextEdit,QTextBrowser,QComboBox,QSpinBox,QDoubleSpinBox {background:#202329;color:#c2d7e9;placeholder-text-color:#a6b7c7;border:1px solid #3d434d;border-radius:3px;padding:6px;selection-background-color:#3e5068;}
 QComboBox QAbstractItemView {background:#1c2e3e;color:#d1e4f4;selection-background-color:#345772;}
-QTableWidget,QListWidget,QScrollArea {background:#202329;color:#bfd3e4;border:0;alternate-background-color:#292e36;gridline-color:#34485b;}
+QTableWidget,QListWidget,QTreeView,QListView,QScrollArea {background:#202329;color:#bfd3e4;border:0;alternate-background-color:#292e36;gridline-color:#34485b;}
 QTableWidget::item:selected,QListWidget::item:selected {background:#3e5068;color:#effaff;}
 QHeaderView::section {background:#292e36;color:#98b5cb;padding:7px;border:0;border-bottom:1px solid #405368;}
 QTableWidget QHeaderView {background:#292e36;} QTableCornerButton::section {background:#292e36;border:0;}
@@ -57,4 +57,7 @@ QLabel#storageTitle {font-size:14px;font-weight:600;color:#f0f2f5;}
 QLabel#storageSize {font-size:14px;font-weight:600;color:#f0f2f5;}
 QLabel#storageSemantics {font-size:11px;color:#8f98a0;}
 QFrame#storageRule {color:#343b45;background:#343b45;max-height:1px;border:0;}
+QComboBox#diskSelector::drop-down {width:42px;border-left:1px solid #61768a;background:#35485c;}
+QComboBox#diskSelector::drop-down:hover {background:#476783;}
+QComboBox#diskSelector {min-height:32px;padding-right:46px;}
 '''

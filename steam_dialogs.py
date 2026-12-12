@@ -32,3 +32,16 @@ def dark_titlebar(dialog):
         result=ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle),20,ctypes.byref(value),ctypes.sizeof(value))
         if result:ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle),19,ctypes.byref(value),ctypes.sizeof(value))
     except (AttributeError,OSError):pass
+
+
+def install_dark_dialog_frames(app):
+    """Apply the native frame after Qt has created each dialog's real window."""
+    from PySide6.QtCore import QObject,QEvent
+    from PySide6.QtWidgets import QDialog,QFileDialog
+    class Frames(QObject):
+        def eventFilter(self,widget,event):
+            if event.type()==QEvent.Type.Show and isinstance(widget,QDialog) and widget.isWindow() and not isinstance(widget,QFileDialog):
+                dark_titlebar(widget)
+            return False
+    app._dark_dialog_frames=Frames(app)
+    app.installEventFilter(app._dark_dialog_frames)

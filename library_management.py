@@ -134,7 +134,7 @@ class LibraryManager(QObject):
         if self.busy:
             return
         path = path or QFileDialog.getExistingDirectory(self.dialog, '选择新库或已有库目录',
-                         options=QFileDialog.Option.DontUseNativeDialog)
+                         options=QFileDialog.Option.ShowDirsOnly)
         if not path:
             return
         self.run(lambda cancel: self.ws.store.probe_library(path),
@@ -281,7 +281,7 @@ class LibraryManager(QObject):
             self.notify('批量任务仍在准备', '请等待准备结束或取消准备后再迁移。')
             return
         target = QFileDialog.getExistingDirectory(self.dialog, '选择空的目标库目录',
-                         options=QFileDialog.Option.DontUseNativeDialog)
+                         options=QFileDialog.Option.ShowDirsOnly)
         if not target:
             return
         from library_transfer import preview_move

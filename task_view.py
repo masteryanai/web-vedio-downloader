@@ -88,36 +88,18 @@ class DownloadRowDelegate(ElidingDelegate):
         check=QStyleOptionButton();check.rect=QRect(rect.x()+8,rect.center().y()-9,18,18)
         check.state=QStyle.StateFlag.State_Enabled | (QStyle.StateFlag.State_On if index.data(Qt.ItemDataRole.CheckStateRole)==Qt.CheckState.Checked.value else QStyle.StateFlag.State_Off)
         self.parent().style().drawControl(QStyle.ControlElement.CE_CheckBox,check,painter,self.parent())
-        cover=QRect(rect.x()+36,rect.y()+13,128,72)
-        painter.fillRect(cover,QColor('#172331'))
-        source=dialog.cover_provider(task) if dialog.cover_provider else task.get('cover') or task.get('thumbnail') or ''
-        source=str(source or '')
-        if source not in self.covers:
-            if len(self.covers)>=128:self.covers.clear()
-            self.covers[source]=QPixmap(source) if source and Path(source).is_file() else QPixmap()
-        pixmap=self.covers[source]
-        if not pixmap.isNull():
-            scaled=pixmap.scaled(cover.size(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation)
-            painter.save();painter.setClipRect(cover,Qt.ClipOperation.IntersectClip)
-            painter.drawPixmap(cover.x()+(cover.width()-scaled.width())//2,cover.y()+(cover.height()-scaled.height())//2,scaled)
-            painter.restore()
-        else:
-            painter.setPen(QColor('#66c0f4'));font=painter.font();font.setPointSize(23);painter.setFont(font)
-            painter.drawText(cover,Qt.AlignmentFlag.AlignCenter,'▶')
-        left=cover.right()+20;width=max(0,rect.right()-left-18)
+        left=rect.x()+40;width=max(0,rect.right()-left-18)
         font=option.font;font.setPointSize(11);painter.setFont(font);painter.setPen(QColor('#f1f3f5'))
         painter.drawText(QRect(left,rect.y()+16,width,25),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(index.data(),Qt.TextElideMode.ElideRight,width))
         font.setPointSize(9);painter.setFont(font);painter.setPen(QColor('#a5b4c4'))
-        detail=row_details(task)
-        painter.drawText(QRect(left,rect.y()+43,width,19),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(detail,Qt.TextElideMode.ElideRight,width))
         state=dialog.table.item(index.row(),3).text();speed=dialog.table.item(index.row(),5).text()
         percent=percentage(task);completed=task['state']=='completed'
-        label=(stage_detail(task) if task.get('verification') or task.get('phase')=='verify' else state)+('  ·  '+speed if task['state']=='running' and task.get('phase')!='verify' else '')
+        label=((state+' · ' if task['state'] not in ('running','completed') or state=='其他窗口运行或上次中断' else '')+stage_detail(task) if task.get('verification') or task.get('phase')=='verify' else state)+('  ·  '+speed if task['state']=='running' and task.get('phase')!='verify' else '')
         if isinstance(percent,(int,float)):label+=f'  ·  {percent:.1f}%'
         painter.setPen(QColor('#8fce61' if completed else '#66c0f4'))
-        painter.drawText(QRect(left,rect.y()+67,width,18),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(label,Qt.TextElideMode.ElideRight,width))
+        painter.drawText(QRect(left,rect.y()+43,width,18),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(label,Qt.TextElideMode.ElideRight,width))
         if task['state'] not in tasks.TERMINAL:
-            progress=QRect(left,rect.y()+91,width,3);painter.fillRect(progress,QColor('#1b2028'))
+            progress=QRect(left,rect.y()+68,width,3);painter.fillRect(progress,QColor('#1b2028'))
             painter.fillRect(QRect(progress.x(),progress.y(),int(progress.width()*max(0,min(100,percent or 0))/100),3),QColor('#1a9fff'))
         painter.restore()
 
@@ -256,7 +238,7 @@ class TaskDialog(QDialog):
             self.visible={row['id']:row for row in rows}
             for i,task in enumerate(rows):
                 section=group==0 and (i==0 or group_of(rows[i-1])!=group_of(task))
-                self.table.setRowHeight(i,136 if section else 108)
+                self.table.setRowHeight(i,110 if section else 82)
                 state=TASK_STATES.get(task['state'],task.get('stage') or '准备中')
                 if task['state']=='running' and task['id'] not in self.queue.active:state='其他窗口运行或上次中断'
                 for j,value in ((0,task['title']),(2,task['site']),(3,state),(4,task['output']),(5,speed_text(row_speed(self.queue,task)))):
@@ -266,7 +248,7 @@ class TaskDialog(QDialog):
                     item.setText(display.replace('\r',' ').replace('\n',' ') if j in (0,3) else display)
                     item.setToolTip(value)
                     if j==0:
-                        item.setToolTip(f"{task['title']}\n{task.get('site','')} · {state}\n{task.get('output','')}")
+                        item.setToolTip(f"{task['title']}\n{task.get('site','')} · {state}\n{task.get('url','')}\n{task.get('output','')}")
                         item.setData(Qt.ItemDataRole.AccessibleTextRole,task['title'])
                         value=percentage(task)
                         item.setData(Qt.ItemDataRole.AccessibleDescriptionRole,f'{row_details(task)}，{state}，'+(f'{value:.1f}%' if value is not None else '进度未知'))

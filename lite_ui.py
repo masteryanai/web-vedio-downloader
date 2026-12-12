@@ -79,15 +79,16 @@ class Workspace:
     def __init__(self,window,content,old_shell):
         self.window=window;self.closed=False;self.batch_preparing=False;self.batch_worker=False;self.last_enqueue_errors=[];self.jobs=Jobs(window)
         self.add_dialog=QDialog(window);self.add_dialog.resize(660,360)
-        layout=QVBoxLayout(self.add_dialog);scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(content);layout.addWidget(scroll)
+        layout=QVBoxLayout(self.add_dialog);layout.addWidget(content)
         self.add_controls=DownloadSelection(self);content.layout().insertWidget(2,self.add_controls)
         self.add_flow=AddFlow(self,content);self.add_dialog.finished.connect(self.add_closed)
         window.download_button.setText('加入下载队列');window.output_path.setText(preferences.load()['last_download_dir'] or str(__import__('runtime').default_download_dir()))
         shell=QWidget();box=QVBoxLayout(shell);box.setContentsMargins(20,16,20,12);box.setSpacing(14)
         head=QHBoxLayout();title=QLabel('下载任务');title.setObjectName('title');head.addWidget(title);head.addStretch()
         add=FeedbackButton('添加下载');add.setIcon(control_icon('add'));add.setIconSize(QSize(20,20));add.setObjectName('primary');add.clicked.connect(self.open_add);head.addWidget(add)
-        for label,callback in [('账号',window.show_accounts),('设置',window.show_settings),('更新',window.check_updates),('故障反馈',window.show_diagnostics)]:
+        for label,callback in [('账号',window.show_accounts),('设置',window.show_settings),('故障反馈',window.show_diagnostics)]:
             button=QPushButton(label);button.clicked.connect(callback);head.addWidget(button)
+        head.insertWidget(head.count()-1,window.update_button)
         box.addLayout(head);self.trend=Trend();self.trend.setMinimumHeight(110);self.trend.setMaximumHeight(140);box.addWidget(self.trend)
         from task_view import TaskDialog
         window.task_dialog=TaskDialog(window.queue,lambda key:window.resume_task(key,report_error=False),window)

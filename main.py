@@ -373,7 +373,7 @@ def gui(args: argparse.Namespace) -> int:
             self.url_input.setPlainText(QApplication.clipboard().text().strip())
 
         def choose_folder(self):
-            folder = QFileDialog.getExistingDirectory(self, "选择下载文件夹", self.output_path.text(),QFileDialog.Option.ShowDirsOnly|QFileDialog.Option.DontUseNativeDialog)
+            folder = QFileDialog.getExistingDirectory(self, "选择下载文件夹", self.output_path.text(),QFileDialog.Option.ShowDirsOnly)
             if folder:
                 self.output_path.setText(folder)
 
@@ -617,6 +617,9 @@ def gui(args: argparse.Namespace) -> int:
                     choice.addButton("稍后选择", QMessageBox.ButtonRole.RejectRole)
                     choice.exec()
                     self.quality.setCurrentIndex(1 if choice.clickedButton() is movie else 0)
+                    flow=self.workspace.add_flow
+                    if flow.active_source is not None:
+                        flow.sources[flow.active_source].setdefault('selection',{})['quality']=self.quality.currentData()
             else:
                 self.task_failure("已取消抖音解析，未开始下载；可重新打开官方页面完成验证后重试。")
                 self.task_kind = ""
@@ -850,6 +853,8 @@ def gui(args: argparse.Namespace) -> int:
     app.setFont(QFont("Microsoft YaHei UI", 10))
     from steam_theme import STYLE as steam_style
     app.setStyleSheet(steam_style)
+    from steam_dialogs import install_dark_dialog_frames
+    install_dark_dialog_frames(app)
     from gui_gc import GuiCollector
     collector=GuiCollector(app)
     recorder=diagnostics.start()

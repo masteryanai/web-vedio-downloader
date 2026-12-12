@@ -116,6 +116,17 @@ def thumbnail(work,width=280,height=420,banner=False):
     return pixmap if banner else pixmap.scaled(width,height,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
 
 
+class StorageSelector(QComboBox):
+    """Explicit vector chevron stays visible with Qt's custom drop-down surface."""
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        painter=QPainter(self);painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        from PySide6.QtGui import QPen
+        pen=QPen(QColor('#e4f3ff'));pen.setWidthF(2);painter.setPen(pen)
+        x=self.width()-22;y=self.height()/2
+        path=QPainterPath();path.moveTo(x-5,y-3);path.lineTo(x,y+2);path.lineTo(x+5,y-3);painter.drawPath(path)
+
+
 class StorageDialog(QDialog):
     capacity_ready=Signal(int,object)
     def __init__(self,workspace):
@@ -130,7 +141,7 @@ class StorageDialog(QDialog):
         from library_management import LibraryManager
         self.manager=LibraryManager(workspace,self)
         layout=self.sections.page('存储空间');layout.setSpacing(10)
-        self.disks=QComboBox();self.disks.setObjectName('diskSelector');layout.addWidget(self.disks)
+        self.disks=StorageSelector();self.disks.setAccessibleName('选择存储库');self.disks.setObjectName('diskSelector');layout.addWidget(self.disks)
         self.path_label=QLabel();self.path_label.setObjectName('muted');self.path_label.setWordWrap(True);layout.addWidget(self.path_label)
         self.capacity=QLabel();layout.addWidget(self.capacity)
         self.usage=StorageBar();layout.addWidget(self.usage)
@@ -147,7 +158,6 @@ class StorageDialog(QDialog):
         for title,fn in [('重试保存 / 来源恢复',self.manager.retry),('修复程序索引',self.manager.repair_index)]:
             button=QPushButton(title);button.clicked.connect(fn);actions.addWidget(button)
         self.archive_status=QLabel();self.archive_status.setWordWrap(True);self.archive_status.setObjectName('muted');layout.addWidget(self.archive_status)
-        note=QLabel('每季新增下载使用一个存储库；外部文件保留原路径。移除记录不会删除媒体文件。');note.setWordWrap(True);note.setObjectName('muted');layout.addWidget(note)
         import preferences
         player_layout=self.sections.page('外部播放器')
         player_layout.addWidget(QLabel('留空使用系统默认播放器'))
@@ -272,7 +282,7 @@ class AddControls(QFrame):
     def __init__(self,workspace):
         super().__init__();self.ws=workspace;self.window=workspace.window;self.setObjectName('card');self.collection=None
         layout=QVBoxLayout(self);row=QHBoxLayout();layout.addLayout(row)
-        self.name=QLineEdit();self.name.setPlaceholderText('作品名称');self.season=QLineEdit();self.season.setPlaceholderText('季名；信息不足请确认，不是播放线路')
+        self.name=QLineEdit();self.name.setPlaceholderText('作品名称');self.season=QLineEdit();self.season.setPlaceholderText('合集名；信息不足请确认，不是播放线路')
         row.addWidget(self.name,2);row.addWidget(self.season,1)
         line=QHBoxLayout();self.library=QComboBox();line.addWidget(QLabel('存储库'));line.addWidget(self.library,1)
         manage=QPushButton('管理库');manage.clicked.connect(workspace.storage);line.addWidget(manage);layout.addLayout(line)
@@ -311,7 +321,7 @@ class AddControls(QFrame):
         self.route.blockSignals(True);self.route.clear()
         for key,entries in c.get('routes',{}).items():self.route.addItem(f'播放线路 {key} · {len(entries)} 集（不是季）',key)
         self.route.setCurrentIndex(max(0,self.route.findData(c.get('line'))));self.route.setVisible(self.route.count()>1);self.route.blockSignals(False)
-        self.name.setText(c['title']);self.season.setText(c.get('season',''));self.reload_libraries()
+        self.name.setText(c['title']);self.season.setText(c['title']);self.reload_libraries()
         self.season.setEnabled(c.get('kind')!='images')
         if c.get('kind')=='images':self.season.clear()
         data=self.ws.store.read();key=source_key(c['site'],c['key'],c.get('variant',''));work=next((w for w in data['works'] if any(s['key']==key for s in w['sources'])),None)
@@ -331,7 +341,7 @@ class AddControls(QFrame):
             if ep and self.ws.ep_active(ep):state='已在队列'
             item=QTableWidgetItem(e['title']);item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable);item.setCheckState(Qt.CheckState.Unchecked if state in ('已下载','已在队列','存储库离线','磁盘离线') else Qt.CheckState.Checked);self.table.setItem(i,0,item)
             status=QTableWidgetItem(state);status.setFlags(status.flags()&~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,1,status)
-        self.rebuild_mapping();self.notice.setText(f"发现 {len(c['entries'])} 个选集。默认跳过已下载/已排队；缺少季信息时请填写季名，单部作品可留空。")
+        self.rebuild_mapping();self.notice.setText(f"发现 {len(c['entries'])} 个选集。默认跳过已下载/已排队；合集名可按需修改。")
         if self.table.rowCount() and all(self.table.item(i,1).text()=='已下载' for i in range(self.table.rowCount())):self.notice.setText('全部内容已在库中。可打开详情播放；另存画质请在详情中明确选择，不会自动覆盖。')
         if len(c['entries'])>1 and not self.season.text():self.season.setFocus()
     def open_existing(self):
@@ -367,7 +377,7 @@ class AddControls(QFrame):
         if not self.collection:raise ValueError('请先解析链接。')
         if not any(self.table.item(i,0).checkState()==Qt.CheckState.Checked for i in range(self.table.rowCount())):raise ValueError('请选择要下载的内容；已下载的内容可从详情打开。')
         if self.library.currentData() is None:raise ValueError('请先添加存储库。')
-        if len(self.collection['entries'])>1 and not self.season.text().strip():raise ValueError('网站没有明确季信息，请填写季名（播放线路不是季）。')
+        if len(self.collection['entries'])>1 and not self.season.text().strip():raise ValueError('请填写合集名，可使用作品名（播放线路不是合集）。')
         mapping={}
         if self.merge.currentData():
             for i,e in enumerate(self.collection['entries']):mapping[e['key']]=self.table.item(i,2).data(Qt.ItemDataRole.UserRole)
@@ -391,7 +401,7 @@ class ImportDialog(QDialog):
         row=QHBoxLayout();layout.addLayout(row)
         for text,fn in [('读取下载记录',self.history),('扫描所选文件夹',self.scan),('选择视频文件',self.files)]:
             b=QPushButton(text);b.clicked.connect(fn);row.addWidget(b)
-        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['原始路径（勾选导入）','作品名','季名（可空）','选集名'])
+        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['原始路径（勾选导入）','作品名','合集名（可空）','选集名'])
         self.table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch);layout.addWidget(self.table)
         self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
         self.apply_button=QPushButton('确认导入所选文件');self.apply_button.clicked.connect(self.apply);layout.addWidget(self.apply_button)
@@ -399,7 +409,7 @@ class ImportDialog(QDialog):
         for work in self.ws.store.read()['works']:self.target.addItem('归入已有：'+work['title']+' '+work['season'],work['id'])
         self.target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon);self.target.setMinimumContentsLength(20)
         layout.insertWidget(1,self.target);self.target.currentIndexChanged.connect(self.mapping_changed)
-        self.table.setColumnCount(5);self.table.setHorizontalHeaderLabels(['原始路径（勾选导入）','作品名','季名（可空）','选集名','对应库选集（双击确认）'])
+        self.table.setColumnCount(5);self.table.setHorizontalHeaderLabels(['原始路径（勾选导入）','作品名','合集名（可空）','选集名','对应库选集（双击确认）'])
         self.delegate=MappingDelegate(self.table);self.table.setItemDelegateForColumn(4,self.delegate)
     def receive(self,rows):
         self.rows=rows;self.table.setRowCount(len(rows));self.status.setText(f'发现 {len(rows)} 个媒体文件；请检查归属后勾选。')
@@ -425,7 +435,7 @@ class ImportDialog(QDialog):
     def history(self):
         self.ws.jobs.start(lambda cancel:[(r['result']['path'],r['title'],'',r['title']) for r in tasks.records() if r['state']=='completed' and r.get('result',{}).get('path') and Path(r['result']['path']).is_file()],self.receive,lambda e:message(self,e))
     def scan(self):
-        folder=QFileDialog.getExistingDirectory(self,'只扫描此文件夹',options=QFileDialog.Option.DontUseNativeDialog)
+        folder=QFileDialog.getExistingDirectory(self,'只扫描此文件夹',options=QFileDialog.Option.ShowDirsOnly)
         if not folder:return
         from media_library import safe_folder
         try:
@@ -470,7 +480,7 @@ class Workspace(QObject):
         except (ValueError,OSError) as error:self.index_error=str(error)
         self.import_dialog=None;self.total_samples=0;self.closed=False;self.check_retry={};self.episode_page=0;self.episode_checked=set();self.refresh_pending=False;self.batch_preparing=False;self.batch_worker=False;self.batch_generation=0;self.prepared_batch=deque();self.task_artwork={};self.side_group_state={}
         self.add_dialog=QDialog(window);self.add_dialog.setWindowTitle('添加影片 · 解析与入库');self.add_dialog.resize(1020,850)
-        self.add_dialog.setMinimumSize(780,600);layout=QVBoxLayout(self.add_dialog);scroll=QScrollArea();scroll.setWidgetResizable(True);legacy_content.setObjectName('addFilmContent');scroll.viewport().setObjectName('addFilmViewport');scroll.setWidget(legacy_content);layout.addWidget(scroll)
+        self.add_dialog.setMinimumSize(780,600);layout=QVBoxLayout(self.add_dialog);legacy_content.setObjectName('addFilmContent');layout.addWidget(legacy_content)
         self.add_dialog.setStyleSheet("QWidget#addFilmContent,QWidget#addFilmViewport {background:#1b2838;color:#d6d7d8;}")
         self.add_controls=AddControls(self);legacy_content.layout().insertWidget(2,self.add_controls)
         from add_flow import AddFlow
@@ -486,7 +496,7 @@ class Workspace(QObject):
             QFrame#windowChrome {background:#171d25;color:#88939f;}
             QPushButton#windowControl {border:0;background:transparent;padding:0;color:#88939f;min-height:0;}
             QPushButton#windowControl:hover {background:#3d434c;color:white;}
-            QPushButton#chromeMenu {background:transparent;border:0;padding:0 2px;min-height:18px;color:#929ca7;font-size:12px;} QPushButton#chromeMenu::menu-indicator {image:none;}
+            QPushButton#chromeMenu {background:transparent;border:0;padding:0 2px;min-height:18px;color:#929ca7;font-size:12px;} QPushButton#chromeMenu::menu-indicator {image:none;} QPushButton#chromeMenu:hover,QPushButton#chromeMenu:pressed,QPushButton#chromeMenu:checked {background:transparent;color:#ffffff;}
             QPushButton#steamNav::menu-indicator {image:none;}
             QFrame#librarySidebar {background:#242930;}
             QFrame#librarySidebar QLineEdit,QFrame#librarySidebar QComboBox {background:#202429;border:0;border-radius:0;padding:6px;}
@@ -501,7 +511,7 @@ class Workspace(QObject):
             QTableCornerButton::section {background:#303640;}
             QPushButton#steamNav {border:0;background:transparent;font-size:19px;padding:0 8px;color:#d7d8da;}
             QPushButton#steamNavActive {border:0;border-bottom:2px solid #1a9fff;background:transparent;font-size:19px;padding:0 5px;color:#1a9fff;}
-            QPushButton#steamNav:focus,QPushButton#steamNavActive:focus,QPushButton#windowControl:focus,QPushButton#chromeMenu:focus {background:#354554;}
+            QPushButton#steamNav:focus,QPushButton#steamNavActive:focus,QPushButton#windowControl:focus,QPushButton#chromeMenu:focus {background:#354554;} QPushButton#chromeMenu:focus {background:transparent;color:#ffffff;border-bottom:1px solid #66c0f4;}
             QLabel#shelfHeading {color:#d5d8dd;font-size:15px;}
             QPushButton#playAction {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #5b8c18,stop:1 #219e45);border:0;color:white;font-size:20px;font-weight:600;padding:8px 30px;}
             QFrame#actionStrip {background:#252c35;border-bottom:1px solid #444c58;}
@@ -726,7 +736,7 @@ class Workspace(QObject):
                     cookies=self.window.accounts.cookies_for(previous['site']) if previous['site'] in __import__('runtime').SITES else []
                     if self.window.queue.enqueue(previous['id'],cookies):count+=1
                     continue
-                title=work['title']+(' '+work['season'] if work['season'] else '')+' '+ep['label']
+                title=work['title']+(' '+work['season'] if work['season'] and work['season']!=work['title'] else '')+' '+ep['label']
                 payload=info if info and info['url']==source['url'] else None
                 stub={'url':source['url'],'site':source['site'],'title':title,'formats':[]}
                 task=tasks.create(stub,'library-auto',str(folder));task.update(quality_policy=policy,library_title=title,library_episode=eid);tasks.save(task)
@@ -759,7 +769,7 @@ class Workspace(QObject):
                         except (OSError,ValueError):pass
                     if previous and previous['state'] not in tasks.TERMINAL:task=previous
                     else:
-                        title=work['title']+(' '+work['season'] if work['season'] else '')+' '+ep['label']
+                        title=work['title']+(' '+work['season'] if work['season'] and work['season']!=work['title'] else '')+' '+ep['label']
                         task=tasks.create({'url':source['url'],'site':source['site'],'title':title,'formats':[]},'library-auto',folder)
                         task.update(quality_policy=policy,library_title=title,library_episode=ep['id']);tasks.save(task)
                     pairs.append((ep['id'],task['id']));prepared.append((task['id'],cookies.get(task['site'],[]),info if info and info['url']==source['url'] else None))
