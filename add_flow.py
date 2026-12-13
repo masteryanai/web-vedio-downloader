@@ -1,4 +1,5 @@
 """Progressive disclosure for a single cancellable add window."""
+from steam_widgets import SteamCombo
 from PySide6.QtCore import QObject,QTimer,Qt
 from PySide6.QtWidgets import QLabel,QPushButton,QHBoxLayout,QVBoxLayout,QWidget,QComboBox,QLineEdit,QCheckBox,QDialog
 
@@ -7,7 +8,7 @@ class AddFlow(QObject):
         super().__init__(workspace.add_dialog);self.ws=workspace;self.window=workspace.window;self.dialog=workspace.add_dialog
         self.content=content;self.result_url=None;self.page='link';self.waiting_batch=False
         self.sources=[];self.active_source=None;self.current_source=None;self.rendering=False;self.advance=False;self.submitting=[];self.total_added=0;self.submission_source=None
-        layout=content.layout();self.link_card=self.window.url_input.parentWidget();self.video_card=self.window.quality.parentWidget()
+        layout=content.layout();layout.setContentsMargins(12,10,12,10);layout.setSpacing(8);self.link_card=self.window.url_input.parentWidget();self.video_card=self.window.quality.parentWidget()
         def hide_header(items):
             for i in range(items.count()):
                 item=items.itemAt(i)
@@ -32,7 +33,7 @@ class AddFlow(QObject):
             self.ws.add_controls.layout().insertLayout(2,folder)
         self.status_card=self.window.status_text.parentWidget();self.window.log_box.hide();self.status_card.hide()
         self.message=QLabel();self.message.setWordWrap(True);layout.addWidget(self.message)
-        self.sources_box=QComboBox();self.sources_box.currentIndexChanged.connect(self.select_source);layout.insertWidget(2,self.sources_box);self.sources_box.hide()
+        self.sources_box=SteamCombo();self.sources_box.currentIndexChanged.connect(self.select_source);layout.insertWidget(2,self.sources_box);self.sources_box.hide()
         row=QHBoxLayout();self.back=QPushButton('返回修改链接');self.back.clicked.connect(self.show_link)
         self.stop=QPushButton('取消解析');self.stop.clicked.connect(self.cancel_parsing)
         self.retry=QPushButton('重试解析');self.retry.clicked.connect(self.retry_source)
@@ -50,7 +51,7 @@ class AddFlow(QObject):
         self.result_header.hide();self.cover_generation+=1
         self.sources_box.hide();self.retry.hide();self.validate.hide()
         self.window.download_button.hide();self.message.hide()
-        self.dialog.setMinimumSize(600,340);self.dialog.resize(660,360);self.dialog.setWindowTitle('添加下载 · 粘贴链接')
+        self.dialog.setMinimumSize(500,270);self.dialog.resize(630,292);self.dialog.setWindowTitle('添加下载 · 粘贴链接')
 
     def show_results(self):
         if self.sources and not self.rendering and self.active_source is not None:
@@ -96,13 +97,18 @@ class AddFlow(QObject):
         if not compact and available.height()<760:
             self.cover.setFixedSize(63,84);self.ws.add_controls.table.setMinimumHeight(96)
         elif not compact:self.cover.setFixedSize(84,112);self.ws.add_controls.table.setMinimumHeight(160)
+        self.sources_box.setVisible(len(self.sources)>1)
+        self.retry.hide()
+        self.validate.hide()
+        self.message.clear()
+        self.message.hide()
+        self.content.layout().activate()
+        self.dialog.layout().activate()
         self.dialog.setMinimumSize(min(780,available.width()-24),min(460,available.height()-48))
         self.dialog.resize(min(980,available.width()-24),min(760,available.height()-48))
         self.dialog.move(available.center()-self.dialog.rect().center());self.dialog.setWindowTitle('添加下载 · 选择内容')
         from motion import reveal
         reveal(self.dialog)
-        self.sources_box.setVisible(len(self.sources)>1);self.retry.hide();self.validate.hide()
-        self.message.clear();self.message.hide()
 
     def sync(self):
         if self.advance and not self.window.is_busy():self.advance=False;self.next_source()

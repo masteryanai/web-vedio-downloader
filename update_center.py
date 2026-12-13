@@ -1,5 +1,6 @@
 """Update center: rendered notes, explicit install and compatible history rollback."""
 import threading
+from steam_widgets import SteamCombo
 from PySide6.QtCore import QObject,QThread,QTimer,Signal,Slot,Qt,QUrl
 from PySide6.QtGui import QTextDocument,QDesktopServices
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QTextBrowser,QPushButton,
@@ -37,10 +38,14 @@ class Job(QObject):
 
 class UpdateCenter(QDialog):
     def __init__(self,parent=None,scheduler=None):
-        super().__init__(parent);self.scheduler=scheduler;self.setWindowTitle('更新中心');self.resize(760,760)
+        super().__init__(parent);self.scheduler=scheduler;self.setWindowTitle('更新中心');self.resize(790,min(640,self.screen().availableGeometry().height()-64))
         self.thread=None;self.job=None;self.info=None;self.prepared=None;self.cancel=threading.Event();self.closing=False;self.selection=None;self.need_confirm=False;self.catalog=[];self.catalog_manifest=None;self.pending_info=None;self.latest_info=None;self.awaiting_offer=False;self.launching=False;self.restored=False
-        box=QVBoxLayout(self)
-        self.version_label=QLabel(f'当前版本 {APP_VERSION}');self.version_label.setWordWrap(True);box.addWidget(self.version_label)
+        box=QVBoxLayout(self);box.setContentsMargins(22,18,22,18);box.setSpacing(10)
+        self.version_label=QLabel(f'当前版本 {APP_VERSION}');self.version_label.setWordWrap(True);header=QHBoxLayout()
+        header.addWidget(QLabel('更新中心',objectName='sectionTitle'))
+        header.addStretch()
+        header.addWidget(self.version_label)
+        box.addLayout(header)
         self.progress_card=QFrame(objectName='updateProgress');status=QVBoxLayout(self.progress_card);status.setSpacing(10);status.setContentsMargins(18,16,18,16)
         self.progress_card.setSizePolicy(QSizePolicy.Policy.Preferred,QSizePolicy.Policy.Maximum)
         self.steps=QLabel('检查本地 → 下载 → 准备 → 校验 → 待安装 → 更新重启');status.addWidget(self.steps)
@@ -48,16 +53,16 @@ class UpdateCenter(QDialog):
         self.metrics=QLabel(objectName='metrics');self.metrics.setWordWrap(True);status.addWidget(self.metrics)
         self.progress_detail=QLabel();self.progress_detail.setWordWrap(True);status.addWidget(self.progress_detail)
         self.bar=QProgressBar();self.bar.setRange(0,100);self.bar.setValue(0);self.bar.setMinimumHeight(22);status.addWidget(self.bar);box.addWidget(self.progress_card)
-        row=QHBoxLayout();self.versions=QComboBox();self.versions.addItem('最新版本',None);self.versions.currentIndexChanged.connect(self.choose);row.addWidget(self.versions)
-        self.history_button=QPushButton('历史版本 / 回退');self.history_button.clicked.connect(self.load_history);row.addWidget(self.history_button);box.addLayout(row)
-        self.restore=QPushButton('恢复本地备份（无需网络）');self.restore.clicked.connect(self.restore_local);box.addWidget(self.restore)
+        row=QHBoxLayout();self.versions=SteamCombo();self.versions.addItem('最新版本',None);self.versions.currentIndexChanged.connect(self.choose);row.addWidget(self.versions,1)
+        self.history_button=QPushButton('历史版本 / 回退');self.history_button.clicked.connect(self.load_history);row.addWidget(self.history_button)
+        self.restore=QPushButton('恢复本地备份（无需网络）');self.restore.clicked.connect(self.restore_local);row.addWidget(self.restore);box.addLayout(row)
         self.detail=QLabel('仅检查和提示；由你确认后才下载安装。');self.detail.setWordWrap(True);box.addWidget(self.detail)
         self.notes=Notes();box.addWidget(self.notes,1)
-        self.install=QPushButton('下载更新');self.install.setEnabled(False);self.install.clicked.connect(self.download);box.addWidget(self.install)
-        row=QHBoxLayout();self.later=QPushButton('稍后提醒（4 小时）');self.ignore=QPushButton('忽略此版本');row.addWidget(self.later);row.addWidget(self.ignore);box.addLayout(row)
+        self.install=QPushButton('下载更新');self.install.setEnabled(False);self.install.clicked.connect(self.download);self.install.setObjectName('primary')
+        row=QHBoxLayout();self.later=QPushButton('稍后提醒（4 小时）');self.ignore=QPushButton('忽略此版本');row.addWidget(self.later);row.addWidget(self.ignore);row.addStretch()
         self.later.clicked.connect(self.snooze);self.ignore.clicked.connect(self.ignore_version)
-        page=QPushButton('打开发布页');page.clicked.connect(lambda:QDesktopServices.openUrl(QUrl('https://github.com/masteryanai/web-vedio-downloader/releases')));box.addWidget(page)
-        self.stop=QPushButton('关闭');self.stop.clicked.connect(self.close);box.addWidget(self.stop)
+        page=QPushButton('打开发布页');page.clicked.connect(lambda:QDesktopServices.openUrl(QUrl('https://github.com/masteryanai/web-vedio-downloader/releases')));row.insertWidget(0,page)
+        self.stop=QPushButton('关闭');self.stop.clicked.connect(self.close);row.addWidget(self.install);row.addWidget(self.stop);box.addLayout(row)
         self.timer=QTimer(self);self.timer.setInterval(500);self.timer.timeout.connect(self.refresh);self.timer.start()
     def busy(self):return self.thread is not None
     def start(self,action,success):

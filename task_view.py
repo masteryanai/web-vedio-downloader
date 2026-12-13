@@ -80,7 +80,7 @@ class DownloadRowDelegate(ElidingDelegate):
         painter.save();painter.setClipRect(option.rect)
         rect=option.rect
         selected=bool(option.state & QStyle.StateFlag.State_Selected)
-        painter.fillRect(rect,QColor('#3e4652' if selected else '#2b3038'))
+        painter.fillRect(rect,QColor('#3e4652' if selected else '#363e49' if option.state & QStyle.StateFlag.State_MouseOver else '#2b3038'))
         if dialog.current_group()==0 and (index.row()==0 or group_of(dialog.visible[dialog.table.item(index.row()-1,0).data(Qt.ItemDataRole.UserRole)])!=group_of(task)):
             painter.setPen(QColor('#c5d0dc'));painter.drawText(rect.adjusted(8,0,-8,0),Qt.AlignmentFlag.AlignTop,{1:'即将进行',2:'已完成',3:'已取消'}[group_of(task)])
             painter.setPen(QColor('#454b55'));painter.drawLine(rect.x()+110,rect.y()+12,rect.right()-8,rect.y()+12)
@@ -96,7 +96,7 @@ class DownloadRowDelegate(ElidingDelegate):
         percent=percentage(task);completed=task['state']=='completed'
         label=((state+' · ' if task['state'] not in ('running','completed') or state=='其他窗口运行或上次中断' else '')+stage_detail(task) if task.get('verification') or task.get('phase')=='verify' else state)+('  ·  '+speed if task['state']=='running' and task.get('phase')!='verify' else '')
         if isinstance(percent,(int,float)):label+=f'  ·  {percent:.1f}%'
-        painter.setPen(QColor('#8fce61' if completed else '#66c0f4'))
+        painter.setPen(QColor('#8fce61' if completed else '#ff9c8f' if task['state']=='failed' else '#66c0f4'))
         painter.drawText(QRect(left,rect.y()+43,width,18),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(label,Qt.TextElideMode.ElideRight,width))
         if task['state'] not in tasks.TERMINAL:
             progress=QRect(left,rect.y()+68,width,3);painter.fillRect(progress,QColor('#1b2028'))
@@ -154,6 +154,7 @@ class TaskDialog(QDialog):
         table.setItemDelegateForColumn(5,ElidingDelegate(table))
         table.setItemDelegateForColumn(6,RowBackgroundDelegate(table))
         table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        table.setMouseTracking(True)
         table.verticalHeader().setDefaultSectionSize(108)
         table.verticalHeader().hide();table.horizontalHeader().hide();table.setShowGrid(False)
         for column in (1,2,3,4,5):table.setColumnHidden(column,True)
@@ -163,6 +164,9 @@ class TaskDialog(QDialog):
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.viewport().installEventFilter(self);table.installEventFilter(self);layout.addWidget(table)
+        self.empty_label=QLabel(objectName='emptyState')
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_label,1)
         selection=QHBoxLayout()
         self.select_all=QPushButton('全选');self.select_none=QPushButton('全不选');self.check_count=QLabel()
         self.select_all.clicked.connect(lambda:self.set_checks(True))
@@ -228,6 +232,9 @@ class TaskDialog(QDialog):
         rows=sorted([row for row in self.all_rows if matches(row,group,query)],key=group_of)
         names={1:'即将进行',2:'已完成',3:'已取消',0:'全部下载'}
         self.group_heading.setText(f'{names[group]}  ({len(rows)})')
+        self.empty_label.setText('没有匹配的下载任务' if query else '当前分组暂无任务' if self.all_rows else '暂无下载任务')
+        self.empty_label.setVisible(not rows)
+        self.table.setVisible(bool(rows))
         old_ids=list(self.visible);ids=[row['id'] for row in rows]
         self.checked_ids.intersection_update(ids)
         scroll=0 if reset_scroll else self.table.horizontalScrollBar().value()

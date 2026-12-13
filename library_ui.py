@@ -7,7 +7,9 @@ import re
 import subprocess
 import threading
 import time
-from PySide6.QtCore import Qt,QObject,QThread,Signal,Slot,QTimer,QSize,QUrl,QEvent
+from steam_widgets import SteamCombo, DownloadStatus
+from steam_widgets import collection_caption
+from PySide6.QtCore import Qt,QObject,QThread,Signal,Slot,QTimer,QSize,QUrl,QEvent,QPropertyAnimation,QEasingCurve
 from PySide6.QtGui import QIcon,QPixmap,QPainter,QColor,QPainterPath,QFont,QDesktopServices,QLinearGradient,QFontMetrics
 from PySide6.QtWidgets import (QWidget,QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,QComboBox,
     QTableWidget,QTableWidgetItem,QHeaderView,QListWidget,QListWidgetItem,QListView,QStackedWidget,
@@ -70,7 +72,7 @@ class Trend(QWidget):
         painter.setPen(QColor('#31485b'))
         for i in range(1,5):
             y=28+(self.height()-40)*i/4;painter.drawLine(0,int(y),self.width(),int(y))
-        painter.setPen(QColor('#88a6bd'));painter.drawText(14,21,'网络使用情况');painter.drawText(self.width()-108,21,'过去 120 秒')
+        painter.setPen(QColor('#c1d7e9'));painter.drawText(14,21,'网络使用情况');painter.drawText(self.width()-108,21,'过去 120 秒')
         from transfer_stats import speed_text as speed
         painter.drawText(14,45,'当前 '+speed(self.values[-1] if self.values else 0)+'    峰值 '+speed(max(self.values) if self.values else 0))
         if len(self.values)<2:
@@ -80,7 +82,14 @@ class Trend(QWidget):
             x=i*self.width()/119;y=self.height()-8-value/height*max(1,self.height()-66)
             if i==0:path.moveTo(x,y)
             else:path.lineTo(x,y)
-        painter.setPen(QColor('#30bee9'));painter.drawPath(path)
+        painter.setPen(QColor('#55ccff'));painter.drawPath(path)
+        path.lineTo(x,self.height()-8)
+        path.lineTo(0,self.height()-8)
+        path.closeSubpath()
+        fill=QLinearGradient(0,50,0,self.height())
+        fill.setColorAt(0,QColor(22,159,255,120))
+        fill.setColorAt(1,QColor(22,159,255,12))
+        painter.fillPath(path,fill)
 
 
 class Artwork(QLabel):
@@ -92,8 +101,8 @@ class Artwork(QLabel):
         if not self.artwork.isNull():
             image=self.artwork.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation)
             p.drawPixmap((self.width()-image.width())//2,(self.height()-image.height())//2,image)
-        gradient=QLinearGradient(0,0,0,self.height());gradient.setColorAt(0,QColor(12,24,34,30));gradient.setColorAt(1,QColor(12,24,34,235));p.fillRect(self.rect(),gradient)
-        font=QFont('Microsoft YaHei UI');font.setPixelSize(23);font.setBold(True);p.setFont(font);p.setPen(QColor('#f0f7fe'))
+        gradient=QLinearGradient(0,0,0,self.height());gradient.setColorAt(0,QColor(12,24,34,30));gradient.setColorAt(1,QColor(23,29,37,245));p.fillRect(self.rect(),gradient)
+        font=QFont('Microsoft YaHei UI');font.setPixelSize(28);font.setBold(True);p.setFont(font);p.setPen(QColor('#f0f7fe'))
         text=QFontMetrics(font).elidedText(self.caption,Qt.TextElideMode.ElideRight,max(0,self.width()-40));p.drawText(20,self.height()-23,text)
 
 
@@ -110,7 +119,7 @@ def thumbnail(work,width=280,height=420,banner=False):
         gradient=QLinearGradient(0,0,width,height);gradient.setColorAt(0,QColor('#344d66'));gradient.setColorAt(1,QColor('#17212e'));p.fillRect(pixmap.rect(),gradient)
         p.setPen(QColor('#40576c'));p.drawEllipse(width//3,-height//6,width,height);p.drawEllipse(-width//2,height//3,width,height)
         font=QFont('Microsoft YaHei UI');font.setPixelSize(max(32,width//3));font.setBold(True);p.setFont(font);p.setPen(QColor('#61778c'));p.drawText(pixmap.rect().adjusted(14,0,-14,-height//5),Qt.AlignmentFlag.AlignCenter,work.get('title','影')[:1])
-        p.setPen(QColor('#709bb9'));font=QFont('Microsoft YaHei UI');font.setPixelSize(16);p.setFont(font)
+        p.setPen(QColor('#cbdae6'));font=QFont('Microsoft YaHei UI');font.setPixelSize(16);p.setFont(font)
         source=work.get('sources',[{}])[0].get('site','影片') if work.get('sources') else '影片'
         p.drawText(pixmap.rect().adjusted(16,height//2,-16,-25),Qt.AlignmentFlag.AlignBottom|Qt.TextFlag.TextWordWrap,source+'\n'+work['title']);p.end()
     return pixmap if banner else pixmap.scaled(width,height,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
@@ -197,10 +206,10 @@ class StorageDialog(QDialog):
         for work in works:
             episodes=[e for e in data['episodes'] if e['work_id']==work['id']]
             sites=' / '.join(dict.fromkeys(v.get('site','未知来源') for v in work.get('sources',[]))) or '外部导入'
-            item=QListWidgetItem(work['title']+' '+work.get('season','')+' '+sites)
+            item=QListWidgetItem(collection_caption(work)+' '+sites)
             item.setSizeHint(QSize(0,84));self.entries.addItem(item)
             row=StorageRow(work,thumbnail({**work,'banner':work.get('banner') or work.get('cover')},106,68,banner=True),len(episodes));self.entries.setItemWidget(item,row);self._rows[work['id']]=row
-        if not works:self.entries.addItem('此存储库暂无季条目。新增下载或导入后将在这里显示。')
+        if not works:self.entries.addItem('此存储库暂无合集。新增下载或导入后将在这里显示。')
         with self._capacity_lock:
             if self._capacity_closed:return
             self._capacity_pending=(generation,lib['path'],works,data['episodes'],cancel)
@@ -270,7 +279,7 @@ class StorageDialog(QDialog):
 class MappingDelegate(QStyledItemDelegate):
     def __init__(self,parent):super().__init__(parent);self.options=[]
     def createEditor(self,parent,option,index):
-        combo=QComboBox(parent);combo.addItem('请选择对应选集',None)
+        combo=SteamCombo(parent);combo.addItem('请选择对应选集',None)
         for label,key in self.options:combo.addItem(label,key)
         return combo
     def setEditorData(self,editor,index):editor.setCurrentIndex(max(0,editor.findData(index.data(Qt.ItemDataRole.UserRole))))
@@ -284,17 +293,17 @@ class AddControls(QFrame):
         layout=QVBoxLayout(self);row=QHBoxLayout();layout.addLayout(row)
         self.name=QLineEdit();self.name.setPlaceholderText('作品名称');self.season=QLineEdit();self.season.setPlaceholderText('合集名；信息不足请确认，不是播放线路')
         row.addWidget(self.name,2);row.addWidget(self.season,1)
-        line=QHBoxLayout();self.library=QComboBox();line.addWidget(QLabel('存储库'));line.addWidget(self.library,1)
+        line=QHBoxLayout();self.library=SteamCombo();line.addWidget(QLabel('存储库'));line.addWidget(self.library,1)
         manage=QPushButton('管理库');manage.clicked.connect(workspace.storage);line.addWidget(manage);layout.addLayout(line)
-        line=QHBoxLayout();self.height=QComboBox()
+        line=QHBoxLayout();self.height=SteamCombo()
         for n in (2160,1440,1080,720,480,360):self.height.addItem(str(n)+'P 优先',n)
         import preferences
         self.height.setCurrentIndex(max(0,self.height.findData(preferences.load()['last_quality_height'])));self.strict=QCheckBox('严格画质：缺失时跳过');line.addWidget(self.height);line.addWidget(self.strict);layout.addLayout(line)
         self.advanced_button=QPushButton('高级选项：来源合并与严格画质 ▸');self.advanced_button.setCheckable(True);layout.addWidget(self.advanced_button)
         self.advanced=QWidget();advanced_layout=QVBoxLayout(self.advanced);advanced_layout.setContentsMargins(0,0,0,0);advanced_layout.addWidget(self.strict)
-        self.merge=QComboBox();self.merge.addItem('新建或更新同来源作品',None);self.merge.currentIndexChanged.connect(self.rebuild_mapping);advanced_layout.addWidget(self.merge);layout.addWidget(self.advanced);self.advanced.hide()
+        self.merge=SteamCombo();self.merge.addItem('新建或更新同来源作品',None);self.merge.currentIndexChanged.connect(self.rebuild_mapping);advanced_layout.addWidget(self.merge);layout.addWidget(self.advanced);self.advanced.hide()
         self.advanced_button.toggled.connect(self.advanced.setVisible)
-        self.route=QComboBox();self.route.currentIndexChanged.connect(self.change_route);layout.addWidget(self.route);self.route.hide()
+        self.route=SteamCombo();self.route.currentIndexChanged.connect(self.change_route);layout.addWidget(self.route);self.route.hide()
         self.notice=QLabel('解析后在这里选择合集；原站不提供合集时保留单集下载。');self.notice.setWordWrap(True);layout.addWidget(self.notice)
         self.existing=QPushButton('已在库中 · 打开详情');self.existing.hide();self.existing.clicked.connect(self.open_existing);layout.addWidget(self.existing);self.existing_work=None
         self.table=QTableWidget(0,3);self.table.setHorizontalHeaderLabels(['选集','本地状态','合并对应选集'])
@@ -328,7 +337,7 @@ class AddControls(QFrame):
         self.existing_work=work['id'] if work else None;self.existing.setVisible(bool(work))
         self.merge.blockSignals(True);self.merge.clear();self.merge.addItem('新建或更新同来源作品',None)
         for w in data['works']:
-            if w['id']!=(work or {}).get('id') and w['kind']==c.get('kind','video'):self.merge.addItem('确认合并到：'+w['title']+' '+w['season'],w['id'])
+            if w['id']!=(work or {}).get('id') and w['kind']==c.get('kind','video'):self.merge.addItem('确认合并到：'+collection_caption(w),w['id'])
         self.merge.blockSignals(False)
         if work:
             self.name.setText(work['title']);self.season.setText(work['season']);index=self.library.findData(work.get('library_id'))
@@ -405,8 +414,8 @@ class ImportDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch);layout.addWidget(self.table)
         self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
         self.apply_button=QPushButton('确认导入所选文件');self.apply_button.clicked.connect(self.apply);layout.addWidget(self.apply_button)
-        self.target=QComboBox();self.target.addItem('按表格新建／更新本地条目',None)
-        for work in self.ws.store.read()['works']:self.target.addItem('归入已有：'+work['title']+' '+work['season'],work['id'])
+        self.target=SteamCombo();self.target.addItem('按表格新建／更新本地条目',None)
+        for work in self.ws.store.read()['works']:self.target.addItem('归入已有：'+collection_caption(work),work['id'])
         self.target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon);self.target.setMinimumContentsLength(20)
         layout.insertWidget(1,self.target);self.target.currentIndexChanged.connect(self.mapping_changed)
         self.table.setColumnCount(5);self.table.setHorizontalHeaderLabels(['原始路径（勾选导入）','作品名','合集名（可空）','选集名','对应库选集（双击确认）'])
@@ -488,7 +497,7 @@ class Workspace(QObject):
         window.download_button.setText('加入库并下载');window.path_button.hide();window.output_path.hide()
         self.add_dialog.finished.connect(self.add_closed)
         shell=QWidget(objectName='steamShell');outer=QVBoxLayout(shell);outer.setContentsMargins(0,0,0,0);outer.setSpacing(0)
-        from steam_widgets import Chrome,EdgeResize,CoverDelegate,control_icon
+        from steam_widgets import Chrome,EdgeResize,CoverShelf,control_icon
         window.setWindowFlags(window.windowFlags()|Qt.WindowType.FramelessWindowHint)
         self.chrome=Chrome(window);outer.addWidget(self.chrome);self.edge_resize=EdgeResize(window)
         shell.setStyleSheet("""
@@ -496,7 +505,8 @@ class Workspace(QObject):
             QFrame#windowChrome {background:#171d25;color:#88939f;}
             QPushButton#windowControl {border:0;background:transparent;padding:0;color:#88939f;min-height:0;}
             QPushButton#windowControl:hover {background:#3d434c;color:white;}
-            QPushButton#chromeMenu {background:transparent;border:0;padding:0 2px;min-height:18px;color:#929ca7;font-size:12px;} QPushButton#chromeMenu::menu-indicator {image:none;} QPushButton#chromeMenu:hover,QPushButton#chromeMenu:pressed,QPushButton#chromeMenu:checked {background:transparent;color:#ffffff;}
+            QLabel#chromeBrand,QPushButton#chromeMenu {background:transparent;border:0;padding:0;color:#a2aab4;font-size:12px;}
+            QPushButton#chromeMenu::menu-indicator {image:none;width:0;height:0;} QPushButton#chromeMenu:hover,QPushButton#chromeMenu:pressed,QPushButton#chromeMenu:checked {background:transparent;color:#ffffff;}
             QPushButton#steamNav::menu-indicator {image:none;}
             QFrame#librarySidebar {background:#242930;}
             QFrame#librarySidebar QLineEdit,QFrame#librarySidebar QComboBox {background:#202429;border:0;border-radius:0;padding:6px;}
@@ -509,54 +519,98 @@ class Workspace(QObject):
             QScrollBar:horizontal {background:#2b3038;height:6px;} QScrollBar::handle:horizontal {background:#535c68;min-width:40px;} QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal {width:0;} QScrollBar::add-page:horizontal,QScrollBar::sub-page:horizontal {background:#2b3038;}
             QTableWidget {background:#252a32;alternate-background-color:#2a3038;} QHeaderView::section {background:#303640;color:#a5b0be;}
             QTableCornerButton::section {background:#303640;}
-            QPushButton#steamNav {border:0;background:transparent;font-size:19px;padding:0 8px;color:#d7d8da;}
-            QPushButton#steamNavActive {border:0;border-bottom:2px solid #1a9fff;background:transparent;font-size:19px;padding:0 5px;color:#1a9fff;}
-            QPushButton#steamNav:focus,QPushButton#steamNavActive:focus,QPushButton#windowControl:focus,QPushButton#chromeMenu:focus {background:#354554;} QPushButton#chromeMenu:focus {background:transparent;color:#ffffff;border-bottom:1px solid #66c0f4;}
-            QLabel#shelfHeading {color:#d5d8dd;font-size:15px;}
+            QPushButton#steamNav {border:0;background:transparent;font-size:19px;padding:0 4px;color:#d7d8da;border-bottom:2px solid transparent;}
+            QPushButton#steamNavActive {border:0;border-bottom:2px solid #1a9fff;background:transparent;font-size:19px;padding:0 4px;color:#1a9fff;}
+            QPushButton#steamNav:hover,QPushButton#steamNav:focus {color:white;} QPushButton#steamNavActive:focus {color:#66c0f4;} QPushButton#chromeMenu:focus {background:transparent;color:#ffffff;border-bottom:1px solid #66c0f4;}
+            QLabel#shelfHeading {color:#e1e6ec;font-size:16px;}
+            QFrame#shelfRule {background:#393f48;border:0;}
+            QPushButton#shelfArrow {background:transparent;color:#b0b8c3;border:0;font:24px "Segoe UI";padding:0 7px;}
+            QPushButton#shelfArrow:hover {color:white;}
+            QComboBox#shelfSort {background:#414750;border:0;padding:3px 6px;min-width:104px;}
+            QPushButton#libraryHomeButton {text-align:left;background:#3d4149;color:white;border:0;padding:7px;}
+            QPushButton#libraryHomeButton:hover {background:#505661;}
+            QFrame#librarySidebar QComboBox:hover {background:#393f48;}
+            QFrame#librarySidebar QLineEdit:focus {background:#151a21;border-bottom:1px solid #66c0f4;}
+            QFrame#librarySidebar {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #2b3038,stop:1 #22262d);}
+            QTreeWidget#sideCatalogue {background:transparent;font-size:13px;}
+            QTreeWidget#sideCatalogue::item {height:26px;}
+            QWidget#libraryHome {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #303640,stop:1 #272c34);}
+            QListWidget#covers {background:transparent;}
             QPushButton#playAction {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #5b8c18,stop:1 #219e45);border:0;color:white;font-size:20px;font-weight:600;padding:8px 30px;}
             QFrame#actionStrip {background:#252c35;border-bottom:1px solid #444c58;}
         """)
-        top=QHBoxLayout();top.setContentsMargins(12,1,18,20);top.setSpacing(14)
-        previous=QPushButton();previous.setIcon(control_icon('back'));previous.setAccessibleName('返回影片库');previous.setToolTip('返回影片库');previous.setObjectName('steamNav');previous.clicked.connect(self.home);top.addWidget(previous)
+        top=QHBoxLayout();top.setContentsMargins(9,1,14,17);top.setSpacing(12)
+        previous=QPushButton();previous.setIcon(control_icon('back'));previous.setFixedSize(26,26);previous.setAccessibleName('返回影片库');previous.setToolTip('返回影片库');previous.setObjectName('steamNav');previous.clicked.connect(self.home);top.addWidget(previous)
         library=QPushButton('影片库');library.setObjectName('steamNavActive');library.clicked.connect(self.home);self.library_nav=library;top.addWidget(library)
         window.task_button.setText('下载');window.task_button.setObjectName('steamNav');self.tasks_nav=window.task_button;top.addWidget(window.task_button)
         tools=QPushButton('管理 ▾');tools.setObjectName('steamNav');menu=QMenu(tools)
         for text,fn in [('设置',window.show_settings),('存储库与播放器',self.storage),('导入已有视频',self.import_files),('账号与扫码登录',window.show_accounts),('日志与故障反馈',window.show_diagnostics),('查看已适配列表',window.show_supported)]:menu.addAction(text,fn)
         tools.setMenu(menu);top.addWidget(tools);top.addStretch();top.addWidget(QLabel('WEB VIDEO DOWNLOADER',objectName='muted'));outer.addLayout(top)
-        central=QSplitter();self.central_splitter=central;central.setHandleWidth(2);sidebar=QFrame(objectName='librarySidebar');self.sidebar=sidebar;sidebar.setMinimumWidth(190);sidebar.setMaximumWidth(390);left=QVBoxLayout(sidebar);left.setContentsMargins(6,5,6,4);left.setSpacing(5)
-        home_button=QPushButton('主页   ▦');home_button.setObjectName('sideButton');home_button.clicked.connect(self.home);left.addWidget(home_button)
-        self.filter=QComboBox();self.filter.addItems(['全部影片','已下载','未下载完整','图文作品']);self.filter.currentIndexChanged.connect(self.home);left.addWidget(self.filter)
-        self.search=QLineEdit();self.search.setPlaceholderText('⌕  搜索影片 / 季');self.search.textChanged.connect(self.home);left.addWidget(self.search)
-        self.library_filter=QComboBox();self.library_filter.currentIndexChanged.connect(self.home);left.addWidget(self.library_filter)
-        self.side_count=QLabel('− 影片库');left.addWidget(self.side_count)
+        central=QSplitter();self.central_splitter=central;central.setHandleWidth(1);sidebar=QFrame(objectName='librarySidebar');self.sidebar=sidebar;sidebar.setMinimumWidth(190);sidebar.setMaximumWidth(390);left=QVBoxLayout(sidebar);left.setContentsMargins(6,5,6,4);left.setSpacing(5)
+        home_button=QPushButton('主页');home_button.setObjectName('libraryHomeButton');home_button.clicked.connect(self.home);left.addWidget(home_button)
+        self.filter=SteamCombo();self.filter.addItems(['全部影片','已下载','未下载完整','图文作品']);self.filter.currentIndexChanged.connect(self.home);left.addWidget(self.filter)
+        self.search=QLineEdit();self.search.setPlaceholderText('⌕  搜索影片或合集');self.search.textChanged.connect(self.home);left.addWidget(self.search)
+        self.library_filter=SteamCombo();self.library_filter.currentIndexChanged.connect(self.home);left.addWidget(self.library_filter)
+        self.side_count=QLabel('影片库',objectName='muted');self.side_count.setContentsMargins(6,7,0,3);left.addWidget(self.side_count)
         self.side_titles=QTreeWidget();self.side_titles.setHeaderHidden(True);self.side_titles.setIndentation(12);self.side_titles.setRootIsDecorated(True);self.side_titles.setObjectName('sideCatalogue');self.side_titles.setIconSize(QSize(20,20));self.side_titles.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff);self.side_items={}
         self.side_titles.itemClicked.connect(lambda item,column:self.show_work(item.data(0,Qt.ItemDataRole.UserRole)) if item.data(0,Qt.ItemDataRole.UserRole) else None);left.addWidget(self.side_titles,1)
         window.update_button.setObjectName('sideButton');left.addWidget(window.update_button);central.addWidget(sidebar)
-        self.pages=QStackedWidget();central.addWidget(self.pages);central.setStretchFactor(1,1);central.setSizes([265,1135]);outer.addWidget(central,1)
-        home=QWidget(objectName='libraryHome');body=QVBoxLayout(home);body.setContentsMargins(20,9,20,10);body.setSpacing(9)
+        self.pages=QStackedWidget();central.addWidget(self.pages);central.setStretchFactor(1,1);central.setSizes([min(358,window.screen().availableGeometry().width()//5),1100]);outer.addWidget(central,1)
+        home=QWidget(objectName='libraryHome');body=QVBoxLayout(home);body.setContentsMargins(14,20,14,10);body.setSpacing(9)
         self.library_warning=QLabel();self.library_warning.setWordWrap(True);self.library_warning.setStyleSheet('color:#e9bd79;padding:6px;');self.library_warning.hide();body.addWidget(self.library_warning)
         self.hero=Artwork();self.hero.hide()
-        self.recent_label=QLabel('最近入库',objectName='shelfHeading');body.addWidget(self.recent_label)
-        self.recent=QListWidget();self.recent.setObjectName('covers');self.recent.setViewMode(QListView.ViewMode.IconMode);self.recent.setFlow(QListView.Flow.LeftToRight);self.recent.setWrapping(False);self.recent.setMovement(QListView.Movement.Static);self.recent.setFixedHeight(257);self.recent.setGridSize(QSize(153,246));self.recent.setIconSize(QSize(140,210));self.recent.setItemDelegate(CoverDelegate(self.recent));self.recent.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel);self.recent.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.recent.itemClicked.connect(lambda item:self.show_work(item.data(Qt.ItemDataRole.UserRole)));body.addWidget(self.recent)
-        shelf=QHBoxLayout();self.shelf_label=QLabel('我的影片',objectName='shelfHeading');shelf.addWidget(self.shelf_label);shelf.addSpacing(15);shelf.addWidget(QLabel('排序方式：',objectName='muted'))
-        self.sort=QComboBox();self.sort.addItems(['最近入库','影片名称']);self.sort.currentIndexChanged.connect(self.home);shelf.addWidget(self.sort);shelf.addStretch();body.addLayout(shelf)
-        self.tiles=QListWidget();self.tiles.setObjectName('covers');self.tiles.setViewMode(QListView.ViewMode.IconMode);self.tiles.setResizeMode(QListView.ResizeMode.Adjust);self.tiles.setMovement(QListView.Movement.Static)
-        self.tiles.setIconSize(QSize(152,228));self.tiles.setGridSize(QSize(170,275));self.tiles.setSpacing(0);self.tiles.setWordWrap(True);self.tiles.setMouseTracking(True);self.tiles.setItemDelegate(CoverDelegate(self.tiles))
+        def rule(layout):
+            line = QFrame(objectName='shelfRule')
+            line.setFixedHeight(2)
+            layout.addWidget(line, 1)
+
+        self.recent_header = QWidget()
+        heading = QHBoxLayout(self.recent_header)
+        heading.setContentsMargins(10, 0, 10, 0)
+        self.recent_label = QLabel('最近入库', objectName='shelfHeading')
+        heading.addWidget(self.recent_label)
+        rule(heading)
+        self.recent = CoverShelf(strip=True)
+        self.slide = QPropertyAnimation(self.recent.horizontalScrollBar(), b'value', self)
+        self.slide.setDuration(200)
+        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.recent.horizontalScrollBar().sliderPressed.connect(self.slide.stop)
+        for symbol, direction, tip in [('‹', -1, '上一页'), ('›', 1, '下一页')]:
+            arrow = QPushButton(symbol, objectName='shelfArrow')
+            arrow.setAccessibleName(tip)
+            arrow.clicked.connect(lambda _, d=direction: self.scroll_recent(d))
+            heading.addWidget(arrow)
+        body.addWidget(self.recent_header)
+        self.recent.itemClicked.connect(lambda item:self.show_work(item.data(Qt.ItemDataRole.UserRole)))
+        self.recent.itemActivated.connect(lambda item:self.show_work(item.data(Qt.ItemDataRole.UserRole)))
+        body.addWidget(self.recent)
+        shelf = QHBoxLayout()
+        shelf.setContentsMargins(10, 0, 10, 0)
+        self.shelf_label = QLabel('我的影片',objectName='shelfHeading')
+        shelf.addWidget(self.shelf_label)
+        shelf.addSpacing(15)
+        shelf.addWidget(QLabel('排序方式',objectName='muted'))
+        self.sort = SteamCombo(objectName='shelfSort')
+        self.sort.addItems(['最近入库','影片名称'])
+        self.sort.currentIndexChanged.connect(self.home)
+        shelf.addWidget(self.sort)
+        rule(shelf)
+        body.addLayout(shelf)
+        self.tiles = CoverShelf()
         self.tiles.itemClicked.connect(lambda item:self.show_work(item.data(Qt.ItemDataRole.UserRole)));self.tiles.itemActivated.connect(lambda item:self.show_work(item.data(Qt.ItemDataRole.UserRole)))
-        body.addWidget(self.tiles,1);self.empty=QLabel('你的影片库，由此开始。\n\n点击底部「添加影片」，或从管理菜单导入已有视频。');self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter);body.addWidget(self.empty);self.pages.addWidget(home)
+        body.addWidget(self.tiles,1);self.empty=QLabel('你的影片库，由此开始。\n\n点击底部「添加影片」，或从管理菜单导入已有视频。');self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter);self.empty.setObjectName('emptyState');body.addWidget(self.empty,1);self.pages.addWidget(home)
         self.details=QWidget(objectName='seasonDetails');detail=QVBoxLayout(self.details);detail.setContentsMargins(0,0,0,14);detail.setSpacing(12)
         self.banner=Artwork();self.banner.setFixedHeight(275);detail.addWidget(self.banner)
-        self.work_title=QLabel(objectName='sectionTitle');self.work_title.setWordWrap(True);self.work_title.setContentsMargins(20,0,20,0)
+        self.work_title=QLabel(objectName='shelfHeading');self.work_title.setWordWrap(True);self.work_title.setContentsMargins(20,0,20,0)
         action_strip=QFrame(objectName='actionStrip');row=QHBoxLayout(action_strip);row.setContentsMargins(20,10,20,10);self.download_missing=QPushButton('↓ 下载未下载集',objectName='playAction');self.download_missing.clicked.connect(self.download_work);row.addWidget(self.download_missing)
-        self.source=QComboBox();self.source.setMinimumWidth(130);self.source.currentIndexChanged.connect(self.source_changed);row.addWidget(self.source)
+        self.source=SteamCombo();self.source.setMinimumWidth(130);self.source.currentIndexChanged.connect(self.source_changed);row.addWidget(self.source)
         self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon);self.source.setMinimumContentsLength(12);self.source.setMaximumWidth(280)
         back=QPushButton('返回影片库');back.clicked.connect(self.home);row.addWidget(back);row.addStretch();more=QPushButton('管理此季 ▾');management=QMenu(more)
         for text,fn in [('刷新选集与封面',self.refresh_season),('手动更换小封面',lambda:self.manual_cover(False)),('手动更换大封面',lambda:self.manual_cover(True)),('恢复本季播放确认',lambda:self.store.patch_work(self.current,no_play_prompt=False)),('迁移本季到其他存储库',self.migrate),('移除本季库记录（保留文件）',self.remove_work)]:management.addAction(text,fn)
         more.setMenu(management);row.addWidget(more);detail.addWidget(action_strip);detail.addWidget(self.work_title)
         options=QHBoxLayout();options.setContentsMargins(20,0,20,0);self.check_enabled=QCheckBox('定时检查新集（只提示）');self.check_hours=QSpinBox();self.check_hours.setRange(1,168);self.check_hours.setSuffix(' 小时');options.addWidget(self.check_enabled);options.addWidget(self.check_hours)
         self.check_enabled.clicked.connect(self.save_checks);self.check_hours.valueChanged.connect(self.save_checks);self.season_info=QLabel();self.season_info.setWordWrap(True);options.addWidget(self.season_info,1);detail.addLayout(options)
-        paging=QHBoxLayout();paging.setContentsMargins(20,0,20,0);self.episode_search=QLineEdit();self.episode_search.setPlaceholderText('搜索本季选集');self.episode_search.textChanged.connect(self.episode_filter_changed);paging.addWidget(self.episode_search,1)
+        paging=QHBoxLayout();paging.setContentsMargins(20,0,20,0);self.episode_search=QLineEdit();self.episode_search.setPlaceholderText('搜索合集中的选集');self.episode_search.textChanged.connect(self.episode_filter_changed);paging.addWidget(self.episode_search,1)
         self.page_label=QLabel();paging.addWidget(self.page_label)
         self.previous=QPushButton('上一页');self.following=QPushButton('下一页');self.previous.clicked.connect(lambda:self.turn_page(-1));self.following.clicked.connect(lambda:self.turn_page(1));paging.addWidget(self.previous);paging.addWidget(self.following);detail.addLayout(paging)
         self.episodes=QTableWidget(0,5);self.episodes.setHorizontalHeaderLabels(['选集（勾选下载）','状态','位置/来源','播放/下载','管理'])
@@ -571,9 +625,10 @@ class Workspace(QObject):
         window.task_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose,False);window.task_dialog.setWindowFlags(Qt.WindowType.Widget)
         task_page=QWidget();tasks_layout=QVBoxLayout(task_page);tasks_layout.setContentsMargins(20,12,20,12);window.total_speed_label.setObjectName('sectionTitle');tasks_layout.addWidget(window.total_speed_label)
         self.trend=Trend();self.trend.setMinimumHeight(160);self.trend.setMaximumHeight(180);tasks_layout.addWidget(self.trend);tasks_layout.addWidget(window.task_dialog,1);self.pages.addWidget(task_page)
-        footer=QHBoxLayout();footer.setContentsMargins(12,3,12,3);add=FeedbackButton('添加影片');add.setIcon(control_icon('add'));add.setIconSize(QSize(20,20));add.setMinimumHeight(32);add.setAccessibleName('添加影片');add.setObjectName('sideButton');add.clicked.connect(self.open_add);footer.addWidget(add);footer.addStretch();self.status=QPushButton('暂无任务');self.status.setObjectName('sideButton');self.status.clicked.connect(self.show_tasks);footer.addWidget(self.status);footer.addStretch()
-        floating=QPushButton('悬浮框');floating.clicked.connect(lambda:window.desktop.set_float_enabled(not window.desktop.cfg['float_enabled']));footer.addWidget(floating);outer.addLayout(footer)
+        footer=QHBoxLayout();footer.setContentsMargins(6,8,6,8);add=FeedbackButton('添加影片');add.setIcon(control_icon('add'));add.setIconSize(QSize(20,20));add.setMinimumHeight(32);add.setAccessibleName('添加影片');add.setObjectName('sideButton');add.clicked.connect(self.open_add);footer.addWidget(add);footer.addStretch(1);self.status=DownloadStatus();self.status.clicked.connect(self.show_tasks);footer.addWidget(self.status,3);footer.addStretch(1)
+        floating=QPushButton('悬浮框',objectName='sideButton');floating.clicked.connect(lambda:window.desktop.set_float_enabled(not window.desktop.cfg['float_enabled']));footer.addWidget(floating);outer.addLayout(footer)
         window.setCentralWidget(shell);old_shell.deleteLater()
+        self.library_nav.setFocus(Qt.FocusReason.OtherFocusReason)
         area=window.screen().availableGeometry();width=max(750,area.width()-40);height=max(480,area.height()-60)
         window.setMinimumSize(min(950,width),min(700,height));window.resize(min(1400,width),min(900,height))
         self.timer=QTimer(self);self.timer.setInterval(1000);self.timer.timeout.connect(self.tick);self.timer.start()
@@ -582,8 +637,28 @@ class Workspace(QObject):
         self.refresh(True)
 
     def eventFilter(self,obj,event):
-        if obj is self.window and event.type()==QEvent.Type.Resize:self.update_responsive_layout()
+        if obj is self.window and event.type()==QEvent.Type.Resize:
+            self.update_responsive_layout()
+            self.sync_shelves()
         return super().eventFilter(obj,event)
+    def sync_shelves(self):
+        visible = self.tiles.count() > 6 and self.window.height() >= 800 and not self.search.text().strip()
+        self.recent.setVisible(visible)
+        self.recent_header.setVisible(visible)
+
+    def scroll_recent(self, direction):
+        bar = self.recent.horizontalScrollBar()
+        from motion import enabled
+        self.slide.stop()
+        step = self.recent.gridSize().width()
+        end = bar.value() + direction * max(1, self.recent.viewport().width() // step) * step
+        if not enabled():
+            bar.setValue(end)
+            return
+        self.slide.setStartValue(bar.value())
+        self.slide.setEndValue(max(0, min(bar.maximum(), end)))
+        self.slide.start()
+
     def update_responsive_layout(self):
         self.banner.setFixedHeight(max(155,min(290,int(self.window.height()*.31))))
         self.episodes.setColumnHidden(2,self.window.width()<1100)
@@ -647,22 +722,23 @@ class Workspace(QObject):
             term=self.search.text().strip().casefold();self.tiles.clear();self.recent.clear();self.side_titles.clear();self.side_items={};shown=[];side_groups={}
             for work in sorted(data['works'],key=(lambda w:w['title'].casefold()) if self.sort.currentIndex()==1 else (lambda w:w['created_at']),reverse=self.sort.currentIndex()==0):
                 eps=[e for e in data['episodes'] if e['work_id']==work['id']];count=sum(self.states.get(e['id'])=='已下载' for e in eps)
-                if term not in (work['title']+' '+work['season']).casefold():continue
+                if term not in (collection_caption(work)).casefold():continue
                 if selected_lib and work.get('library_id')!=selected_lib:continue
                 if self.filter.currentIndex()==1 and not count:continue
                 if self.filter.currentIndex()==2 and count==len(eps):continue
                 if self.filter.currentIndex()==3 and work['kind']!='images':continue
-                text=work['title']+(' · '+work['season'] if work['season'] else '')+f'\n{count} / {len(eps)} 已下载'+(f" · 新增 {work['new_count']}" if work.get('new_count') else '')
-                item=QListWidgetItem(QIcon(thumbnail(work)),text);item.setData(Qt.ItemDataRole.UserRole,work['id']);item.setSizeHint(QSize(170,275));self.tiles.addItem(item);shown.append(work)
+                text=collection_caption(work)+f'\n{count} / {len(eps)} 已下载'+(f" · 新增 {work['new_count']}" if work.get('new_count') else '')
+                item=QListWidgetItem(QIcon(thumbnail(work)),text);item.setData(Qt.ItemDataRole.UserRole,work['id']);item.setToolTip(text);self.tiles.addItem(item);shown.append(work)
                 category='图文作品' if work['kind']=='images' else '影片与剧集'
                 if category not in side_groups:
                     parent=QTreeWidgetItem(self.side_titles,[category]);parent.setExpanded(self.side_group_state.get(category,True));side_groups[category]=parent
-                side=QTreeWidgetItem(side_groups[category],[work['title']+(' · '+work['season'] if work['season'] else '')]);side.setIcon(0,QIcon(thumbnail(work,40,60)));side.setData(0,Qt.ItemDataRole.UserRole,work['id']);side.setToolTip(0,side.text(0));self.side_items[work['id']]=side
-            self.empty.setVisible(not shown);self.tiles.setVisible(bool(shown));self.recent.setVisible(bool(shown));self.recent_label.setVisible(bool(shown));self.shelf_label.setText(f'我的影片 ({len(shown)})');self.side_count.setText(f'− 影片库 ({len(shown)})')
+                side=QTreeWidgetItem(side_groups[category],[collection_caption(work)]);side.setIcon(0,QIcon(thumbnail(work,40,60)));side.setData(0,Qt.ItemDataRole.UserRole,work['id']);side.setToolTip(0,side.text(0));self.side_items[work['id']]=side
+            self.empty.setText('没有匹配的影片，试试更改搜索词或筛选条件。' if data['works'] else '你的影片库，由此开始。\n\n点击左下角「添加影片」，或从管理菜单导入已有视频。')
+            self.empty.setVisible(not shown);self.tiles.setVisible(bool(shown));self.sync_shelves();self.shelf_label.setText(f'我的影片 ({len(shown)})');self.side_count.setText(f'影片库 ({len(shown)})')
             for category,parent in side_groups.items():parent.setText(0,f'{category} ({parent.childCount()})')
             for work in sorted(shown,key=lambda w:w['created_at'],reverse=True)[:12]:
-                item=QListWidgetItem(QIcon(thumbnail(work,280,420)),work['title']+'\n'+(work.get('season') or '已入库'));item.setData(Qt.ItemDataRole.UserRole,work['id']);self.recent.addItem(item)
-            if shown:self.hero.setPixmap(thumbnail(shown[0],1000,190,True));self.hero.setText(shown[0]['title']+' '+shown[0]['season']);self.hero.setToolTip(shown[0]['title'])
+                item=QListWidgetItem(QIcon(thumbnail(work,280,420)),work['title']+'\n'+time.strftime('%Y年%m月%d日',time.localtime(work['created_at'])));item.setData(Qt.ItemDataRole.UserRole,work['id']);item.setToolTip(item.text());self.recent.addItem(item)
+            if shown:self.hero.setPixmap(thumbnail(shown[0],1000,190,True));self.hero.setText(collection_caption(shown[0]));self.hero.setToolTip(shown[0]['title'])
             else:self.hero.setPixmap(QPixmap());self.hero.setText('你的影片，集中管理。')
             if self.current:
                 self.render_work()
@@ -688,7 +764,7 @@ class Workspace(QObject):
         data=self.store.read();work=next((w for w in data['works'] if w['id']==self.current),None)
         if work is None:self.home();return
         count=sum(self.states.get(e['id'])=='已下载' for e in data['episodes'] if e['work_id']==self.current)
-        self.work_title.setText(f'选集与本地文件 · 已下载 {count} 集');self.banner.setText(work['title']+(' · '+work['season'] if work['season'] else ''))
+        self.work_title.setText(f'选集与本地文件 · 已下载 {count} 集');self.banner.setText(collection_caption(work))
         self.banner.setPixmap(thumbnail(work,1050,180,True));self.check_enabled.blockSignals(True);self.check_hours.blockSignals(True)
         self.check_enabled.setChecked(work['check_enabled']);self.check_hours.setValue(work.get('check_hours',24));self.check_enabled.blockSignals(False);self.check_hours.blockSignals(False)
         self.source.blockSignals(True);self.source.clear()
@@ -816,13 +892,13 @@ class Workspace(QObject):
         for _,cancel in self.jobs.running.values():cancel.set()
 
     def policy_dialog(self,work):
-        dialog=QDialog(self.window);dialog.setWindowTitle('批量画质与存储');layout=QVBoxLayout(dialog);libs=QComboBox()
+        dialog=QDialog(self.window);dialog.setWindowTitle('批量画质与存储');layout=QVBoxLayout(dialog);libs=SteamCombo()
         for lib in self.store.read()['libraries']:libs.addItem(lib['label'],lib['id'])
         index=libs.findData(work.get('library_id'));libs.setCurrentIndex(max(0,index));libs.setEnabled(not work.get('library_id'));layout.addWidget(QLabel('存储库（已有本季存储位置需通过迁移更换）'));layout.addWidget(libs)
-        heights=QComboBox()
+        heights=SteamCombo()
         for n in (2160,1440,1080,720,480,360):heights.addItem(str(n)+'P 优先',n)
         heights.setCurrentIndex(2);layout.addWidget(heights);strict=QCheckBox('严格画质，缺失则跳过');layout.addWidget(strict)
-        kind=QComboBox();kind.addItem('保存原图','images');kind.addItem('合成带配乐的视频','slideshow');kind.setVisible(work['kind']=='images');layout.addWidget(kind)
+        kind=SteamCombo();kind.addItem('保存原图','images');kind.addItem('合成带配乐的视频','slideshow');kind.setVisible(work['kind']=='images');layout.addWidget(kind)
         heights.setVisible(work['kind']!='images');strict.setVisible(work['kind']!='images')
         ok=QPushButton('加入下载队列');ok.clicked.connect(dialog.accept);layout.addWidget(ok)
         if dialog.exec()!=QDialog.DialogCode.Accepted:return None
@@ -853,7 +929,7 @@ class Workspace(QObject):
         if video is None:QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(files[0]['path']).parent)));return
         work=self.store.work(ep['work_id'])
         if not work['no_play_prompt']:
-            dialog=QMessageBox(self.window);dialog.setWindowTitle('播放此选集？');dialog.setText(work['title']+' '+work['season']+' · '+ep['label']);dialog.setInformativeText('使用系统默认或设置中指定的外部播放器打开本地视频。')
+            dialog=QMessageBox(self.window);dialog.setWindowTitle('播放此选集？');dialog.setText(collection_caption(work)+' · '+ep['label']);dialog.setInformativeText('使用系统默认或设置中指定的外部播放器打开本地视频。')
             check=QCheckBox('播放本季其他选集时不再提示' if work['season'] else '播放此作品时不再提示');dialog.setCheckBox(check);dialog.setStandardButtons(QMessageBox.StandardButton.Ok|QMessageBox.StandardButton.Cancel)
             if work.get('library_id') and not self.store.library_status(work['library_id'])['writable']:
                 check.setEnabled(False);check.setToolTip('当前库只读，仍可播放，但不能保存播放偏好。')

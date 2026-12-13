@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+from steam_widgets import collection_caption
 from PySide6.QtCore import Qt,QRectF
 from PySide6.QtGui import QColor,QPainter
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QLabel,QWidget,QSizePolicy
@@ -65,7 +66,7 @@ class StorageRow(QFrame):
         self.cover=QLabel();self.cover.setFixedSize(98,54);self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cover.setPixmap(pixmap.scaled(98,54,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation));box.addWidget(self.cover)
         info=QVBoxLayout();info.setSpacing(3)
-        title=QLabel(work['title']+' '+work.get('season',''));title.setObjectName('storageTitle');title.setWordWrap(False);title.setMinimumWidth(0);title.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);title.setToolTip(title.text());info.addWidget(title)
+        title=QLabel(collection_caption(work));title.setObjectName('storageTitle');title.setWordWrap(False);title.setMinimumWidth(0);title.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);title.setToolTip(title.text());info.addWidget(title)
         sites=' / '.join(dict.fromkeys(v.get('site','未知来源') for v in work.get('sources',[]))) or '外部导入'
         source=QLabel(sites+f' · {episodes} 个选集');source.setObjectName('muted');source.setWordWrap(True);info.addWidget(source)
         self.file_label=QLabel('读取已登记文件…');self.file_label.setObjectName('muted');info.addWidget(self.file_label)

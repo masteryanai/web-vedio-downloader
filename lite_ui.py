@@ -1,5 +1,6 @@
 """Download-first workspace. Files are ordinary outputs, never a film catalogue."""
 from pathlib import Path
+from steam_widgets import SteamCombo, DownloadStatus
 from PySide6.QtCore import Qt,QTimer,QSize
 from PySide6.QtWidgets import (QWidget,QFrame,QDialog,QScrollArea,QVBoxLayout,QHBoxLayout,QLabel,
     QPushButton,QLineEdit,QComboBox,QCheckBox,QTableWidget,QTableWidgetItem,QHeaderView)
@@ -15,7 +16,7 @@ class DownloadSelection(QFrame):
     def __init__(self,workspace):
         super().__init__();self.ws=workspace;self.window=workspace.window;self.collection=None
         box=QVBoxLayout(self);self.name=QLineEdit();self.name.setPlaceholderText('下载文件名称 / 合集目录名称');box.addWidget(self.name)
-        row=QHBoxLayout();self.height=QComboBox()
+        row=QHBoxLayout();self.height=SteamCombo()
         for value in (2160,1440,1080,720,480,360):self.height.addItem(f'{value}P 优先',value)
         self.height.setCurrentIndex(max(0,self.height.findData(preferences.load()['last_quality_height'])))
         self.strict=QCheckBox('严格画质：缺失则跳过');row.addWidget(self.height);row.addWidget(self.strict);box.addLayout(row)
@@ -93,7 +94,7 @@ class Workspace:
         from task_view import TaskDialog
         window.task_dialog=TaskDialog(window.queue,lambda key:window.resume_task(key,report_error=False),window)
         window.task_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose,False);window.task_dialog.setWindowFlags(Qt.WindowType.Widget);box.addWidget(window.task_dialog,1)
-        self.status=QPushButton('暂无任务');self.status.clicked.connect(self.show_tasks);box.addWidget(self.status)
+        self.status=DownloadStatus();self.status.clicked.connect(self.show_tasks);box.addWidget(self.status,0,Qt.AlignmentFlag.AlignHCenter)
         window.setCentralWidget(shell);old_shell.deleteLater();window.resize(1080,760)
         self.timer=QTimer(window);self.timer.setInterval(1000);self.timer.timeout.connect(self.tick);self.timer.start()
 

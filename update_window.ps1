@@ -28,7 +28,7 @@ $title=New-Object Windows.Forms.Label;$title.Text=('更新至 v'+$config.version
 $phase=New-Object Windows.Forms.Label;$phase.Text='正在启动独立安装器…';$phase.Location=New-Object Drawing.Point(24,70);$phase.Size=New-Object Drawing.Size(650,34);$phase.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold);$form.Controls.Add($phase)
 $metrics=New-Object Windows.Forms.Label;$metrics.Text='请稍候';$metrics.ForeColor=[Drawing.Color]::FromArgb(65,197,244);$metrics.Location=New-Object Drawing.Point(24,110);$metrics.Size=New-Object Drawing.Size(650,30);$metrics.Font=New-Object Drawing.Font('Microsoft YaHei UI',14,[Drawing.FontStyle]::Bold);$form.Controls.Add($metrics)
 $bar=New-Object Windows.Forms.ProgressBar;$bar.Location=New-Object Drawing.Point(24,150);$bar.Size=New-Object Drawing.Size(650,23);$bar.Style='Marquee';$form.Controls.Add($bar)
-$detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.BorderStyle='None';$detail.BackColor=$form.BackColor;$detail.Location=New-Object Drawing.Point(24,190);$detail.Size=New-Object Drawing.Size(650,90);$detail.Text='安装期间可以最小化窗口；为保护程序和数据，不能中途取消。';$form.Controls.Add($detail)
+$detail=New-Object Windows.Forms.TextBox;$detail.Multiline=$true;$detail.ReadOnly=$true;$detail.ScrollBars='Vertical';$detail.BorderStyle='None';$detail.BackColor=$form.BackColor;$detail.ForeColor=[Drawing.Color]::FromArgb(223,230,239);$detail.Location=New-Object Drawing.Point(24,190);$detail.Size=New-Object Drawing.Size(650,90);$detail.Text='安装期间可以最小化窗口；为保护程序和数据，不能中途取消。';$form.Controls.Add($detail)
 $elapsed=New-Object Windows.Forms.Label;$elapsed.Location=New-Object Drawing.Point(24,293);$elapsed.Size=New-Object Drawing.Size(650,25);$form.Controls.Add($elapsed)
 $note=New-Object Windows.Forms.Label;$note.Text='新主窗口可见且版本确认成功后，此窗口会自动关闭。';$note.Location=New-Object Drawing.Point(24,324);$note.Size=New-Object Drawing.Size(650,23);$form.Controls.Add($note)
 $logs=New-Object Windows.Forms.Button;$logs.Text='查看安装日志';$logs.Location=New-Object Drawing.Point(24,365);$logs.Size=New-Object Drawing.Size(200,36);$form.Controls.Add($logs)
@@ -40,7 +40,7 @@ $form.Controls | Where-Object {$_ -is [Windows.Forms.Button]} | ForEach-Object {
 $close.Add_Click({$form.Close()})
 $form.Add_FormClosing({param($sender,$eventArgs) if(-not $script:terminal){$eventArgs.Cancel=$true;$note.Text='安装尚未结束，可以最小化；请等待事务完成或失败处理结束。'}})
 function Failure($Text){
-    $script:terminal=$true;$script:shownFailure=$true;$phase.Text='更新未完成';$phase.ForeColor=[Drawing.Color]::FromArgb(185,35,35);$metrics.Text='请查看失败步骤与恢复结果';$bar.Style='Continuous';$detail.Text=$Text;$note.Text='安装资料已保留，可查看日志或使用独立修复入口。';$close.Enabled=$true;$close.Text='关闭';$repair.Enabled=(Test-Path -LiteralPath (Join-Path $root '修复与回退.cmd'))
+    $script:terminal=$true;$script:shownFailure=$true;$phase.Text='更新未完成';$phase.ForeColor=[Drawing.Color]::FromArgb(255,127,122);$metrics.Text='请查看失败步骤与恢复结果';$bar.Style='Continuous';$detail.Text=$Text;$note.Text='安装资料已保留，可查看日志或使用独立修复入口。';$close.Enabled=$true;$close.Text='关闭';$repair.Enabled=(Test-Path -LiteralPath (Join-Path $root '修复与回退.cmd'))
     $form.WindowState='Normal';$form.Activate()
 }
 $form.Add_Shown({

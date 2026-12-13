@@ -1,4 +1,5 @@
 """Tray lifecycle, explicit settings and a recoverable edge-docking monitor."""
+from steam_widgets import SteamCombo
 from PySide6.QtCore import Qt,QObject,QTimer,QPoint,QRect,Signal
 from PySide6.QtGui import QGuiApplication,QIcon,QPixmap,QPainter,QColor,QPen
 from PySide6.QtWidgets import (QApplication,QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
@@ -55,7 +56,7 @@ class SettingsDialog(QDialog):
         layout=self.sections.page('界面与悬浮框')
         self.reduce_motion=QCheckBox('减少界面动画');self.reduce_motion.setChecked(cfg['reduce_motion']);layout.addWidget(self.reduce_motion)
         layout.addWidget(QLabel('点击主窗口关闭按钮时'))
-        self.close_action=QComboBox()
+        self.close_action=SteamCombo()
         for text,key in (('每次询问','ask'),('隐藏到托盘','hide'),('退出程序','exit')):self.close_action.addItem(text,key)
         self.close_action.setCurrentIndex(self.close_action.findData(cfg['close_action']));layout.addWidget(self.close_action)
         self.enabled=QCheckBox('开启悬浮框');self.enabled.setChecked(cfg['float_enabled']);layout.addWidget(self.enabled)
@@ -327,7 +328,7 @@ class DesktopController(QObject):
         self.window.total_speed_label.setToolTip(overview(stats));self.tray.setToolTip('Web Video Downloader\n总速度 '+speed_text(stats['speed']))
         if self.panel:self.panel.update_stats(stats)
         if hasattr(self.window,'workspace'):
-            self.window.workspace.status.setText(overview(stats)+' · '+speed_text(stats['speed']))
+            self.window.workspace.status.show_stats(stats)
             if not self.window.is_busy():
                 if stats.get('idle'):
                     self.window.status_text.setText('暂无任务');self.window.progress_bar.setRange(0,100);self.window.progress_bar.setValue(0);self.window.detail.clear()
