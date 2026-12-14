@@ -75,6 +75,14 @@ class Job(QObject):
                         if latest['state'] not in tasks.TERMINAL:
                             latest['state'] = 'paused' if self.cancel.is_set() else 'failed'
                             latest['stage']='待校验' if latest.get('verification') else str(error)[:500]
+                            if (latest['state'] == 'failed' and getattr(error, 'age_routes', None)
+                                    and not latest.get('quality_resolved') and not latest.get('verification')
+                                    and not latest.get('download_percent')):
+                                try:
+                                    if not tasks.work_path(latest).exists():
+                                        latest['age_routes'] = error.age_routes
+                                except (OSError, ValueError):
+                                    pass
                             tasks.save(latest)
                     raise
         except Exception as error:
@@ -110,13 +118,18 @@ class DownloadQueue(QObject):
         entry = self.payloads.get(task_id)
         return copy.deepcopy(entry[0]) if entry and time.monotonic()-entry[1] < 300 else None
 
-    def enqueue(self, task_id, cookies, info=None):
+    def enqueue(self, task_id, cookies, info=None, *, age_line=None):
         diagnostics.event('queue.enqueue',task_id)
         if self.stopping or task_id in self.active or any(row[0] == task_id for row in self.waiting):
             return False
         with tasks.lock(task_id):
             task = tasks.load(task_id)
             if task['state'] in tasks.TERMINAL: return False
+            if age_line is not None:
+                from age_media import switch_line
+                switch_line(task, age_line)
+                info = None
+            task.pop('age_routes', None)
             # Restored queues must respect the physical library's writer lease,
             # including tasks made by older clients without an episode binding.
             from media_library import Catalogue
@@ -132,6 +145,8 @@ class DownloadQueue(QObject):
                     store.persist_library(lib['id'])
             finally:store.close()
             task['state'] = 'queued'; tasks.save(task)
+        if age_line is not None:
+            self.payloads.pop(task_id, None)
         self.initial_pending.pop(task_id,None)
         if self.batch_rows and all(row['state'] in tasks.TERMINAL for row in self.batch_rows.values()):self.batch_rows.clear()
         self.batch_rows[task_id]=copy.deepcopy(task)

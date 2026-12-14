@@ -1,5 +1,6 @@
 """Resolve AGE's external player using a disposable installed-browser session."""
 from contextlib import contextmanager
+import math
 import os
 import re
 import time
@@ -14,6 +15,47 @@ def _driver(factory):
         try:yield driver
         finally:diagnostics.event('age.driver.stop.begin')
     diagnostics.event('age.driver.stop.end')
+
+
+def _failure_clip(media):
+    # A short duration alone could be an intro. Match the observed error asset.
+    source = urlsplit(media['url'])
+    return (source.hostname == 'kjjsaas-sh.oss-cn-shanghai.aliyuncs.com'
+            and source.path == '/u/3401405881/20240818-936952-fc31b16575e80a7562cdb1f81a39c6b0.mp4'
+            and abs(media['duration'] - 3.088005) < .05)
+
+
+def _line_error(page, url, reason):
+    from collection_media import age_page
+    from engine import VideoError
+    _, line, episode = urlsplit(url).path.strip('/').split('/')[1:]
+    try:
+        routes = age_page(page.content(), url)['routes']
+        options = [key for key, rows in routes.items()
+                   if key != line and re.fullmatch('[0-9]{1,6}', key)
+                   and any(row['key'] == episode for row in rows)]
+    except Exception:
+        # Navigation may have destroyed the DOM. Preserve the original failure.
+        options = []
+    error = VideoError(f'AGE：线路 {line} {reason}，请稍后重试。')
+    error.age_routes = options
+    return error
+
+
+def switch_line(task, line):
+    import download_tasks as tasks
+    parts = urlsplit(task['url'])
+    match = re.fullmatch(r'/play/([0-9]+)/([0-9]+)/([0-9]+)/?', parts.path)
+    if (not match or parts.hostname not in ('agedm.io', 'www.agedm.io')
+            or parts.scheme not in ('http', 'https') or task['site'] != 'AGE动漫'
+            or not isinstance(line, str) or not re.fullmatch('[0-9]{1,6}', line)
+            or line == match[2] or line not in task.get('age_routes', [])
+            or task['state'] != 'failed' or task.get('verification')
+            or task.get('download_percent') or task.get('quality_resolved')
+            or tasks.work_path(task).exists()):
+        raise ValueError('线路已失效或已有下载缓存，请继续原线路。')
+    # Keep the work and episode fixed. Never navigate to an arbitrary page link.
+    task['url'] = parts._replace(path=f'/play/{match[1]}/{line}/{match[3]}').geturl()
 
 
 def inspect_age(url, cookies=None, log=None, cancel=None):
@@ -32,7 +74,7 @@ def inspect_age(url, cookies=None, log=None, cancel=None):
             channels.append(channel)
     if not channels:
         raise VideoError('AGE 动漫解析需要本机安装 Chrome 或 Edge 浏览器。')
-    _say(log, 'AGE：启动浏览器并加载播放页。')
+    _say(log, 'AGE：正在启动浏览器。')
     import diagnostics
     diagnostics.event('age.driver.begin')
     with _driver(sync_playwright) as playwright:
@@ -51,21 +93,36 @@ def inspect_age(url, cookies=None, log=None, cancel=None):
         try:
             context = browser.new_context()
             context.route('**/*', lambda route: route.abort() if route.request.resource_type in ('image','font') else route.continue_())
+            _say(log, 'AGE：正在加载播放页（最多 25 秒）。')
             page = context.new_page()
+            blocked = set()
+
+            def playlist_failed(request):
+                if (request.failure == 'net::ERR_CERT_COMMON_NAME_INVALID'
+                        and urlsplit(request.url).path.lower().endswith('.m3u8')
+                        and not request.service_worker
+                        and urlsplit(request.frame.url).hostname == 'm3u8.wuzhoupai.com'):
+                    blocked.add(request.url)
+
+            page.on('requestfailed', playlist_failed)
+            page.on('requestfinished', lambda request: blocked.discard(request.url))
             try:
                 page.goto(url, wait_until='domcontentloaded', timeout=25000)
             except BrowserTimeout:
                 pass
             deadline = time.monotonic() + 45
+            failure_since = None
+            last_remaining = None
             while time.monotonic() < deadline:
                 _check_cancel(cancel)
+                failure = False
                 for frame in page.frames:
                     if frame == page.main_frame:
                         continue
                     try:
                         media = frame.evaluate('''() => {
                             const video = document.querySelector('video');
-                            if (!video || !Number.isFinite(video.duration) || video.duration < 60
+                            if (!video || !Number.isFinite(video.duration)
                                 || !/^https?:/.test(video.currentSrc)) return null;
                             return {url:video.currentSrc,duration:video.duration,
                                 width:video.videoWidth,height:video.videoHeight,
@@ -74,6 +131,9 @@ def inspect_age(url, cookies=None, log=None, cancel=None):
                     except Exception:
                         continue
                     if not media:
+                        continue
+                    if media['duration'] < 60:
+                        failure |= _failure_clip(media)
                         continue
                     title = re.sub(r'\s*-\s*在线播放.*$', '', page.title()).strip() or 'AGE动漫'
                     # The player has already parsed the actual source metadata. Avoid a second
@@ -102,8 +162,25 @@ def inspect_age(url, cookies=None, log=None, cancel=None):
                         '_engine':'age', '_resolved_at':time.monotonic(), 'formats':[{'id':'source','label':f'{width}×{height} · 网站原始视频',
                         'width':width,'height':height,'ext':'mp4','filesize':int(_number(data['format'].get('size'))) or None,
                         '_media_url':media['url'], '_audio_expected':any(s.get('codec_type')=='audio' for s in data.get('streams', []))}]}
-                page.wait_for_timeout(700)
-            raise VideoError('未取得 AGE 正片视频流，可能需要访问验证或当前线路不可用；短提示片不会作为下载结果。')
+                now = time.monotonic()
+                if failure or blocked:
+                    if failure_since is None:
+                        failure_since = now
+                        _say(log, 'AGE：播放列表证书异常，正在确认线路状态。' if blocked else 'AGE：检测到加载失败提示片，正在确认线路状态。')
+                    elif now - failure_since >= 2:
+                        _check_cancel(cancel)
+                        if blocked:
+                            raise _line_error(page, url, '播放列表证书域名不匹配，浏览器已拦截')
+                        raise _line_error(page, url, '返回了视频加载失败提示片')
+                else:
+                    failure_since = None
+                    remaining = max(0, math.ceil(deadline - now))
+                    if remaining != last_remaining:
+                        _say(log, f'AGE：等待播放器返回正片信息，剩余 {remaining} 秒。')
+                        last_remaining = remaining
+                page.wait_for_timeout(500)
+            _check_cancel(cancel)
+            raise _line_error(page, url, '等待正片超时，可能需要访问验证')
         finally:
             cleanup_started=time.monotonic();diagnostics.event('age.browser.close.begin')
             browser.close()

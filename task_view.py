@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QSignalBlocker, QRect, QUrl
 from PySide6.QtGui import QFontMetrics, QColor, QPixmap, QDesktopServices
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QTabBar,
     QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QProgressBar,
-    QPushButton,QMessageBox,QStyledItemDelegate,QWidget,QRadioButton,QDialogButtonBox,QStyle,QStyleOptionButton)
+    QPushButton,QInputDialog,QMessageBox,QStyledItemDelegate,QWidget,QRadioButton,QDialogButtonBox,QStyle,QStyleOptionButton)
 from pathlib import Path, PureWindowsPath
 from transfer_stats import row_speed,speed_text
 import download_tasks as tasks
@@ -94,7 +94,7 @@ class DownloadRowDelegate(ElidingDelegate):
         font.setPointSize(9);painter.setFont(font);painter.setPen(QColor('#a5b4c4'))
         state=dialog.table.item(index.row(),3).text();speed=dialog.table.item(index.row(),5).text()
         percent=percentage(task);completed=task['state']=='completed'
-        label=((state+' · ' if task['state'] not in ('running','completed') or state=='其他窗口运行或上次中断' else '')+stage_detail(task) if task.get('verification') or task.get('phase')=='verify' else state)+('  ·  '+speed if task['state']=='running' and task.get('phase')!='verify' else '')
+        label=((state+' · ' if task['state'] not in ('running','completed') or state=='其他窗口运行或上次中断' else '')+stage_detail(task) if task.get('verification') or task.get('phase')=='verify' else state)+('  ·  '+speed if task['state']=='running' and task.get('phase')!='verify' and speed != '—' else '')
         if isinstance(percent,(int,float)):label+=f'  ·  {percent:.1f}%'
         painter.setPen(QColor('#8fce61' if completed else '#ff9c8f' if task['state']=='failed' else '#66c0f4'))
         painter.drawText(QRect(left,rect.y()+43,width,18),Qt.AlignmentFlag.AlignVCenter,painter.fontMetrics().elidedText(label,Qt.TextElideMode.ElideRight,width))
@@ -247,6 +247,8 @@ class TaskDialog(QDialog):
                 section=group==0 and (i==0 or group_of(rows[i-1])!=group_of(task))
                 self.table.setRowHeight(i,110 if section else 82)
                 state=TASK_STATES.get(task['state'],task.get('stage') or '准备中')
+                if task['state']=='failed' and str(task.get('stage')).startswith('AGE：'):
+                    state=task['stage']
                 if task['state']=='running' and task['id'] not in self.queue.active:state='其他窗口运行或上次中断'
                 for j,value in ((0,task['title']),(2,task['site']),(3,state),(4,task['output']),(5,speed_text(row_speed(self.queue,task)))):
                     item=self.table.item(i,j)
@@ -282,7 +284,12 @@ class TaskDialog(QDialog):
                 if getattr(button,'task_connected',False):button.clicked.disconnect()
                 button.task_connected=True
                 task_id=task['id'];completed=task['state']=='completed'
-                if completed:
+                if task['state']=='failed' and task.get('age_routes'):
+                    button.setText('重试 / 换线')
+                    button.setEnabled(self.eligible(task,'resume'))
+                    button.clicked.connect(lambda checked=False,key=task_id:self.retry_age(key))
+                    button.setStyleSheet('QPushButton{background:#315574;color:white;border:0;padding:6px;} QPushButton:hover{background:#4175a1;}')
+                elif completed:
                     button.setText('打开目录');button.setEnabled(bool(task.get('result',{}).get('path')))
                     button.clicked.connect(lambda checked=False,key=task_id:self.open_result(key))
                     button.setStyleSheet('QPushButton{background:#388620;color:white;border:0;padding:10px;} QPushButton:hover{background:#337a1e;}')
@@ -323,6 +330,25 @@ class TaskDialog(QDialog):
 
     def checked(self):
         return [row for key,row in self.visible.items() if key in self.checked_ids]
+
+    def retry_age(self, task_id):
+        task = self.visible.get(task_id)
+        if not task or not self.eligible(task, 'resume'):
+            return
+        options = {f'线路 {line}':line for line in task.get('age_routes', [])}
+        original = '原线路'
+        choice, ok = QInputDialog.getItem(self, '重试当前选集', '选择线路（仅当前任务，其他线路尚未验证）',
+                                          [original, *options], 0, False)
+        if not ok:
+            return
+        if choice == original:
+            self.apply_batch('resume', [task_id], 0)
+            return
+        try:
+            if not self.queue.enqueue(task_id, [], age_line=options[choice]):
+                raise ValueError('任务状态已改变，请刷新后重试。')
+        except Exception as error:
+            QMessageBox.warning(self, '无法切换线路', str(error))
 
     def eligible(self,task,action):
         task_id=task['id'];terminal=task['state'] in tasks.TERMINAL
