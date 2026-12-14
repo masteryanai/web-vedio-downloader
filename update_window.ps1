@@ -66,13 +66,13 @@ $elapsed=New-UiControl Label 24 153 612 24 '' 13 $muted $surface
 $detail=New-UiControl TextBox 24 184 612 48 '' 13 '#dde6f0' $surface
 $detail.Multiline=$true;$detail.ReadOnly=$true;$detail.BorderStyle='None';$detail.Height=48;$detail.ScrollBars='Vertical'
 $detail.TabStop=$false;$detail.Visible=$false
-$note=New-UiControl Label 24 185 612 44 '安装期间可最小化窗口。新版本启动并确认后，此窗口将自动关闭。' 13 $muted $surface
+$note=New-UiControl Label 24 185 612 44 '后台安装会隐藏此窗口。成功后自动启动新版本，失败时重新显示此窗口。' 13 $muted $surface
 $logs=New-UiControl Button 24 260 134 34 '查看安装日志' 14 '#dce7f1' '#364352'
 $repair=New-UiControl Button 342 260 142 34 '修复与回退' 14 '#dce7f1' '#364352'
 $close=New-UiControl Button 494 260 142 34 '关闭' 14 '#ffffff' '#1876b1'
 $repair.Visible=$false;$close.Visible=$false
-$minimize=New-UiControl Button 494 260 142 34 '最小化' 14 '#ffffff' '#1876b1'
-$minimize.Add_Click({$form.WindowState='Minimized'})
+$backgroundButton=New-UiControl Button 494 260 142 34 '后台安装' 14 '#ffffff' '#1876b1'
+$backgroundButton.Add_Click({if(-not $script:terminal){$form.Hide()}})
 
 
 function Show-InstallDetail($message){
@@ -89,7 +89,7 @@ $logs.Add_Click({$path=Join-Path $stage 'install.log';if(Test-Path -LiteralPath 
 $repair.Add_Click({$path=Join-Path $root '修复与回退.cmd';if(Test-Path -LiteralPath $path){Start-Process -FilePath $path -WorkingDirectory $root -WindowStyle Normal}})
 
 $close.Add_Click({$form.Close()})
-$form.Add_FormClosing({param($sender,$eventArgs) if(-not $script:terminal){$eventArgs.Cancel=$true;$note.Text='安装期间请使用最小化。更新完成后窗口会自动关闭。'}})
+$form.Add_FormClosing({param($sender,$eventArgs) if(-not $script:terminal){$eventArgs.Cancel=$true;$note.Text='安装中无法关闭。可最小化到任务栏，或选择后台安装隐藏窗口。'}})
 function Failure($Text){
     $script:terminal=$true;$script:shownFailure=$true
     $phase.Text='更新未完成';$phase.ForeColor=[Drawing.Color]::Salmon
@@ -98,10 +98,12 @@ function Failure($Text){
     $detail.Height=100;$detail.ScrollBars='Vertical'
     Show-InstallDetail $Text
     $note.Top=285;$note.Visible=$true;$note.Text='安装资料已保留，可查看日志或使用独立修复入口。'
-    $minimize.Visible=$false;$close.Visible=$true
+    $backgroundButton.Visible=$false;$close.Visible=$true
     $repair.Visible=(Test-Path -LiteralPath (Join-Path $root '修复与回退.cmd'))
     $logs.Top=$repair.Top=$close.Top=348
-    $form.WindowState='Normal';$form.Activate()
+    $form.WindowState='Normal'
+    if(-not $form.Visible){$form.Show()}
+    $form.Activate()
 }
 $form.Add_Shown({
     try{

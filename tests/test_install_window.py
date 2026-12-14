@@ -89,7 +89,15 @@ class Fixture {
                 ready=json.loads((stage/'window-ready.json').read_text());self.assertEqual(ready['token'],token);self.assertEqual(ready['pid'],ui.pid);self.assertEqual(ready['plan_sha256'],digest(stage/'plan.json'))
                 handle=ready['window'];self.assertTrue(self.u.IsWindowVisible(handle))
                 self.u.PostMessageW(handle,0x10,0,0);time.sleep(.2);self.assertIsNone(ui.poll())
-                self.u.ShowWindow(handle,6);self.wait(lambda:self.u.IsIconic(handle));self.u.ShowWindow(handle,9)
+                buttons=self.child_controls(handle)
+                self.u.PostMessageW(buttons['−'],0xF5,0,0)  # BM_CLICK
+                self.wait(lambda:self.u.IsIconic(handle))
+                self.assertTrue(self.u.IsWindowVisible(handle))
+                self.u.ShowWindow(handle,9)
+                if capability:
+                    self.u.PostMessageW(buttons['后台安装'],0xF5,0,0)
+                    self.wait(lambda:not self.u.IsWindowVisible(handle))
+                    self.assertIsNone(ui.poll())
                 self.wait(lambda:(stage/'progress.json').exists())
                 self.assertEqual((install/'WebVideoDownloader.exe').read_bytes(),b'original fixture')
                 gate.terminate();gate.wait(5)
@@ -101,8 +109,8 @@ class Fixture {
                     self.assertGreater(result['stats']['reused_hashes'],0);self.assertIn('confirm_startup',result['timings'])
                 else:
                     self.assertFalse(result['ok']);self.assertEqual(result['failed_phase'],'confirm_startup');self.assertEqual(result['rollback_state'],'restored')
-                    self.assertTrue(verify_tree(install,base)[0]);self.assertIsNone(ui.poll());self.assertTrue(self.u.IsWindowVisible(handle))
-                    self.wait(lambda:'更新未完成' in self.child_texts(handle))
+                    self.assertTrue(verify_tree(install,base)[0]);self.assertIsNone(ui.poll());self.wait(lambda:self.u.IsWindowVisible(handle))
+                    self.wait(lambda:'更新未完成' in self.child_controls(handle))
                     # A posted close can precede the final timer callback returning.
                     # Retry through the native message loop rather than racing that callback.
                     def close_failure():
@@ -119,11 +127,11 @@ class Fixture {
                 subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],capture_output=True)
                 time.sleep(.2)
 
-    def child_texts(self,handle):
-        texts=[]
+    def child_controls(self,handle):
+        texts={}
         @self.callback
         def visit(child,_):
-            text=ctypes.create_unicode_buffer(4096);self.u.GetWindowTextW(child,text,len(text));texts.append(text.value);return True
+            text=ctypes.create_unicode_buffer(4096);self.u.GetWindowTextW(child,text,len(text));texts[text.value]=child;return True
         self.u.EnumChildWindows(handle,visit,0);return texts
 
     @staticmethod
