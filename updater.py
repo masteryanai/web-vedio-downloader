@@ -115,7 +115,7 @@ def check_api_update():
     if not package or package['size'] != manifest.get('size'):
         raise RuntimeError('更新包与校验信息不一致。')
     return {'available':True,'manifest':manifest,'url':asset_url(package),
-            'notes':release.get('body',''),'version':manifest['version']}
+            'notes':manifest.get('notes') or release.get('body') or '','version':manifest['version']}
 
 
 def prepare_update(info, cancel, progress):

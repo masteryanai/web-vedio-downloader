@@ -29,6 +29,10 @@ class PublicUpdates(unittest.TestCase):
             {'name':'WebVideoDownloader-v0.2.2-windows-x64.zip','browser_download_url':updater.PREFIX+'v0.2.2/WebVideoDownloader-v0.2.2-windows-x64.zip','size':100}]}
         with patch('updater.get_json', side_effect=[release, manifest]):
             self.assertTrue(updater.check_update()['available'])
+        release['body'] = '<table>附件</table>'
+        manifest['notes'] = '# 更新内容'
+        with patch('updater.get_json', side_effect=[release, manifest]):
+            self.assertEqual(updater.check_update()['notes'], manifest['notes'])
         manifest['sha256']='invalid'
         with patch('updater.get_json', side_effect=[release, manifest]), self.assertRaises(RuntimeError):
             updater.check_update()

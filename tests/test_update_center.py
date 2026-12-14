@@ -41,6 +41,9 @@ def check():
         assert scheduler.badge.isVisible() and '99.0.0' in window.update_button.text() and len(notices)==1
         assert '标题' in dialog.notes.toPlainText() and '# 标题' not in dialog.notes.toPlainText() and '**' not in dialog.notes.toPlainText()
         assert '<table' in dialog.notes.document().toHtml();assert '<h1' in dialog.notes.document().toHtml()
+        dialog.notes.render('<table>\n<tr><td>附件</td></tr>\n</table>\n\n## 更新内容\n\n- 修复解析')
+        plain = dialog.notes.toPlainText()
+        assert '<table' not in plain and '打开发布页' in plain and '修复解析' in plain
         dialog.close();assert scheduler.badge.isVisible();scheduler.notify();assert len(notices)==1
         scheduler.snooze();scheduler.notify();assert len(notices)==1 and scheduler.badge.isVisible()
         scheduler.ignore('99.0.0');assert not scheduler.badge.isVisible()

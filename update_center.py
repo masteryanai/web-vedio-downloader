@@ -1,4 +1,5 @@
 """Update center: rendered notes, explicit install and compatible history rollback."""
+import re
 import threading
 from steam_widgets import SteamCombo
 from PySide6.QtCore import QObject,QThread,QTimer,Signal,Slot,Qt,QUrl
@@ -23,7 +24,12 @@ class Notes(QTextBrowser):
     def link(self,url):
         if url.scheme() in ('https','http'):QDesktopServices.openUrl(url)
     def loadResource(self,kind,url):return None
-    def render(self,text):self.document().setMarkdown(text,QTextDocument.MarkdownFeature.MarkdownDialectGitHub|QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    def render(self,text):
+        # Older history and cached responses may contain GitHub's HTML asset table.
+        text = re.sub(r'<table\b[^>]*>.*?</table\s*>',
+                      '\n\n下载包和安装说明请点击下方「打开发布页」查看。\n\n',
+                      text, flags=re.I | re.S)
+        self.document().setMarkdown(text,QTextDocument.MarkdownFeature.MarkdownDialectGitHub|QTextDocument.MarkdownFeature.MarkdownNoHTML)
 
 
 class Job(QObject):
