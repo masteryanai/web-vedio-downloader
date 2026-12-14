@@ -49,12 +49,24 @@ def check():
         scheduler.ignore('99.0.0');assert not scheduler.badge.isVisible()
         scheduler.checked({'available':True,'version':'99.0.1'});assert scheduler.badge.isVisible()
         scheduler.failed('offline');assert scheduler.badge.isVisible()
+    message='已是最新版本 0.17.4（通过公开发布页检查）。'
+    dialog.receive({'available':False,'message':message})
+    assert dialog.label.text()==message and not dialog.version_label.text()
+    assert dialog.notes.isHidden() and not dialog.notes.toPlainText() and dialog.install.isHidden()
+    dialog.receive({'available':False,'message':'发布页尚未就绪'})
+    assert dialog.label.text()=='发布页尚未就绪'
+    dialog.failed('offline')
+    assert 'offline' in dialog.label.text()
+    dialog.receive(result)
+    assert not dialog.notes.isHidden() and not dialog.install.isHidden()
+    dialog.receive({'available':False,'message':message})
     entries=[{'version':ver,'rollback_allowed':allowed,'package':{},'inventory':{},'data_schema':1,'notes':'# History'} for ver,allowed in [('0.8.0',True),('0.7.0',False),('0.6.2',True)]]
     dialog.catalog_manifest={'version':'99.0.1'}
     with patch('update_package.history',return_value=entries),patch('update_package.preview',return_value=({'mode':'full','size':100,'reason':'历史完整包'},False)):
         dialog.show();dialog.load_history();settle(lambda:not dialog.busy())
         assert dialog.versions.count()==4 and not dialog.versions.model().item(2).isEnabled()
         dialog.versions.setCurrentIndex(1);settle(lambda:not dialog.busy())
+        assert dialog.notes.isVisible() and dialog.install.isVisible() and 'History' in dialog.notes.toPlainText()
         assert dialog.info['operation']=='rollback' and '回退' in dialog.install.text() and not dialog.ignore.isEnabled()
     window.queue.active={'task':1};assert not can_install(window)
     window.queue.active={};assert can_install(window)

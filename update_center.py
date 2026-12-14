@@ -76,22 +76,39 @@ class UpdateCenter(QDialog):
         self.install.setEnabled(False);self.thread=QThread(self);self.job=Job(action);self.job.moveToThread(self.thread)
         self.thread.started.connect(self.job.run);self.job.success.connect(success);self.job.failure.connect(self.failed);self.job.progress.connect(self.transfer_progress)
         self.job.finished.connect(self.thread.quit);self.job.finished.connect(self.job.deleteLater);self.thread.finished.connect(self.done_job);self.thread.finished.connect(self.thread.deleteLater);self.thread.start()
+    def set_offer_layout(self, available):
+        for widget in (self.version_label,self.notes,self.steps,self.bar,self.metrics,
+                       self.progress_detail,self.later,self.ignore,self.install):
+            widget.setVisible(available)
+        if not available:
+            if not hasattr(self,'expanded_height'):
+                self.expanded_height=self.height()
+            self.layout().activate()
+            self.resize(self.width(),self.sizeHint().height())
+        elif hasattr(self,'expanded_height'):
+            self.resize(self.width(),self.expanded_height)
+            del self.expanded_height
+
     def receive(self,info):
         if self.prepared:return
         if self.busy():self.pending_info=info;return
         self.closing=False;self.cancel.clear();self.info=info;self.latest_info=info;self.selection=None;self.need_confirm=False
-        self.version_label.setText(f'当前 {APP_VERSION} → 目标 {info["version"]} · 发布：{info.get("manifest",{}).get("published_at","未知")}' if info.get('available') else info.get('message','未发现新版本'))
-        self.notes.render(info.get('notes',''));self.label.setText('发现新版本，可下载更新' if info.get('available') else info.get('message','未发现更新'))
-        self.steps.setVisible(bool(info.get('available')));self.bar.setVisible(bool(info.get('available')))
-        self.metrics.setVisible(bool(info.get('available')));self.progress_detail.setVisible(bool(info.get('available')))
-        self.progress_card.setMaximumHeight(16777215 if info.get('available') else 80)
-        if not info.get('available'):self.notes.render('## 当前已是最新版本\n\n暂时没有需要安装的更新。可查看历史版本或打开发布页。')
+        available=bool(info.get('available'))
+        self.notes.render(info.get('notes','') if available else '')
+        if available:
+            self.version_label.setText(f'当前 {APP_VERSION} → 目标 {info["version"]} · 发布：{info.get("manifest",{}).get("published_at","未知")}')
+        else:
+            self.version_label.clear()
+        self.label.setText('发现新版本，可下载更新' if available else info.get('message','未发现更新'))
+        self.detail.setText('仅检查和提示；由你确认后才下载安装。' if available else '')
+        self.detail.setVisible(available)
+        self.set_offer_layout(available)
         if info.get('available') and info.get('manifest',{}).get('schema')==2:
             self.catalog_manifest=info['manifest'];self.preview()
         self.refresh()
     def preview(self):
         self.progress_card.setMaximumHeight(16777215)
-        self.metrics.show();self.progress_detail.show()
+        self.detail.show();self.set_offer_layout(True)
         from update_package import preview
         try:self.previewed(preview(self.info))
         except (ValueError,KeyError,TypeError) as error:self.failed(error);return
@@ -134,6 +151,7 @@ class UpdateCenter(QDialog):
             self.versions.addItem('v'+entry['version']+('（不可回退）' if not entry['rollback_allowed'] else ''),entry)
             if not entry['rollback_allowed']:self.versions.model().item(self.versions.count()-1).setEnabled(False)
         self.versions.blockSignals(False)
+        self.detail.show()
         self.detail.setText('选择历史版本查看说明；优先使用完整且兼容的本地备份，否则下载完整包。')
     def restore_local(self):
         from pathlib import Path
@@ -191,6 +209,7 @@ class UpdateCenter(QDialog):
         except (OSError,ValueError,KeyError) as error:diagnostics.event('update.pending.save.failed',str(error))
         self.present_prepared()
     def present_prepared(self):
+        self.detail.show();self.set_offer_layout(True)
         self.version_label.setText(f"当前 {APP_VERSION} → 目标 {self.info['version']}")
         self.detail.setText('更新包已完整准备，尚未安装；稍后安装无需重复下载。')
         self.bar.setValue(100);self.steps.setText('当前阶段：待安装 · 版本尚未更新')
